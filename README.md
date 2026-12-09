@@ -1,0 +1,65 @@
+# sebLand
+
+工程代码的主目录为 `/Users/xinjielin/Developer/sebLand/`。项目的需求、功能清单和迭代计划记录在 Obsidian 的 `Project/sebLand/` 文件夹（`/Users/xinjielin/Documents/Seb's/Project/sebLand/`）。Obsidian 笔记继续独立保存，本仓库不会自动迁移或同步它们。
+
+仓库目前只有 Git 与多 agent 协作约定，尚未选择技术栈，也没有安装依赖或应用运行命令。
+
+## Agent 入口
+
+| 工具 | 仓库中的入口 |
+| --- | --- |
+| Codex 及支持 AGENTS.md 的工具 | `AGENTS.md` |
+| Claude Code | `CLAUDE.md` 导入 `AGENTS.md` |
+| Gemini CLI | `GEMINI.md` 导入 `AGENTS.md` |
+| GitHub Copilot | `.github/copilot-instructions.md` 要求读取 `AGENTS.md` |
+| 其他工具 | 在项目指令中指定读取仓库根目录 `AGENTS.md` |
+
+共同规则只维护在 `AGENTS.md` 中。这些文件提供项目上下文，不会安装 agent、配置账号或修改各工具的全局设置。首次使用时检查工具是否实际加载了规则；不支持自动加载的工具，请显式要求它读取该文件。
+
+参考：[Claude 项目记忆](https://code.claude.com/docs/en/memory)、[Gemini 上下文文件](https://geminicli.com/docs/cli/gemini-md/)、[Copilot 仓库指令](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions)。
+
+## 从工程目录开始
+
+```sh
+cd /Users/xinjielin/Developer/sebLand
+git status --short --branch
+```
+
+在终端启动 agent 时，先进入该目录；在桌面工具中，将该目录设置为项目工作目录。创建这些仓库文件不会自动更改 Codex 桌面项目的工作目录。
+
+2026-12-09 已通过桌面项目接口验证：现有 sebLand 项目的主目录为 `/Users/xinjielin/Developer/sebLand`，且已识别为 Git 仓库。历史聊天可能仍保留原工作目录；在新开发聊天中检查 `pwd` 和仓库根目录。
+
+## 首次提交
+
+Git 已初始化为 `main`。如本机没有 Git 提交身份，先将下面示例替换为本人希望记录在提交中的姓名和邮箱，再执行；不要直接使用占位值。
+
+```sh
+git config --local user.name "你的姓名"
+git config --local user.email "你的邮箱"
+git add AGENTS.md CLAUDE.md GEMINI.md README.md .gitignore .github/copilot-instructions.md
+git diff --cached --check
+git diff --cached
+git commit -m "chore: initialize shared agent conventions"
+```
+
+尚未添加远程仓库。需要时再指定 GitHub 或其他 Git 托管地址。
+
+## 并行开发
+
+轮流工作可共用主目录；同时工作必须各用独立分支和 worktree。worktree 需要先完成首次提交，它共享同一仓库历史，但有独立的文件与暂存区。
+
+例如，在首次提交后，为 Claude 的独立任务创建工作目录：
+
+```sh
+git worktree add -b claude/first-task ../sebLand-worktrees/claude-first-task main
+```
+
+随后让 Claude 在新 worktree 目录中启动，其他 agent 使用各自目录和分支。通过 `git worktree list` 检查分配，避免两个 agent 同时修改同一工作目录。Codex 创建 worktree 时遵循桌面客户端的目录与关联要求。
+
+交接时提供任务目标、负责文件、分支/worktree、改动与验证结果、未完成事项。重要技术决定按需记录在仓库 `docs/` 中。
+
+## 本地聊天记录副本
+
+`.local/codex/session-exports/` 保存按时间区分的 Codex 本地聊天快照，包含可阅读的 Markdown、完整导出接口返回的 JSON 和原始 rollout 副本；`manifest.json` 记录导出时间、数量及校验值。导出时仍在进行的回复可能尚未结束，这些文件不会自动追加后续聊天。
+
+`.local/codex/migrations/` 保存此次目录设置检查的备份。上述本地文件由 `.gitignore` 排除，不随代码提交。Codex 原始 session 保持在其管理目录中，未移动、删除或重写；副本供查阅，不会自动成为其他 agent 的 memory。
