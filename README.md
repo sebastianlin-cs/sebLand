@@ -8,19 +8,20 @@
 | --- | --- |
 | [docs/architecture.md](docs/architecture.md) | 技术方案与接口契约，实现以此为准 |
 | [docs/tasks/](docs/tasks/README.md) | 任务卡：派活、执行、交接；当前任务见其中的列表 |
+| [docs/agents/](docs/agents/README.md) | 各 agent 的角色与接入方法 |
 | Obsidian `Project/sebLand/` | 需求、功能清单、迭代计划、试跑记录 |
 
 ## Agent 入口
 
-| 工具 | 仓库中的入口 |
-| --- | --- |
-| Codex 及支持 AGENTS.md 的工具 | `AGENTS.md` |
-| Claude Code | `CLAUDE.md` 导入 `AGENTS.md` |
-| Gemini CLI | `GEMINI.md` 导入 `AGENTS.md` |
-| GitHub Copilot | `.github/copilot-instructions.md` 要求读取 `AGENTS.md` |
-| 其他工具 | 在项目指令中指定读取仓库根目录 `AGENTS.md` |
+| 工具 | 仓库中的入口 | 角色 |
+| --- | --- | --- |
+| Claude Code | `CLAUDE.md` 导入 `AGENTS.md` 和 `docs/agents/claude.role.md` | 系统设计与技术方案 |
+| Gemini CLI | `GEMINI.md` 导入 `AGENTS.md` 和 `docs/agents/gemini.role.md` | 预留 |
+| Codex 及支持 AGENTS.md 的工具 | `AGENTS.md` | 通用，按任务卡工作 |
+| GitHub Copilot | `.github/copilot-instructions.md` 要求读取 `AGENTS.md` | 通用 |
+| 其他工具 | 按 `docs/agents/README.md` 接入 | — |
 
-共同规则只维护在 `AGENTS.md` 中。这些文件提供项目上下文，不会安装 agent、配置账号或修改各工具的全局设置。首次使用时检查工具是否实际加载了规则；不支持自动加载的工具，请显式要求它读取该文件。
+共同规则只维护在 `AGENTS.md` 中，各 agent 的分工在 `docs/agents/`。这些文件提供项目上下文，不会安装 agent、配置账号或修改各工具的全局设置。首次使用时检查工具是否实际加载了规则；不支持自动加载的工具，请显式要求它读取该文件。
 
 参考：[Claude 项目记忆](https://code.claude.com/docs/en/memory)、[Gemini 上下文文件](https://geminicli.com/docs/cli/gemini-md/)、[Copilot 仓库指令](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions)。
 
