@@ -70,3 +70,37 @@ git worktree add -b claude/first-task ../sebLand-worktrees/claude-first-task mai
 `.local/codex/session-exports/` 保存按时间区分的 Codex 本地聊天快照，包含可阅读的 Markdown、完整导出接口返回的 JSON 和原始 rollout 副本；`manifest.json` 记录导出时间、数量及校验值。导出时仍在进行的回复可能尚未结束，这些文件不会自动追加后续聊天。
 
 `.local/codex/migrations/` 保存此次目录设置检查的备份。上述本地文件由 `.gitignore` 排除，不随代码提交。Codex 原始 session 保持在其管理目录中，未移动、删除或重写；副本供查阅，不会自动成为其他 agent 的 memory。
+
+## 安装与开发
+
+M0 已实现 `new`、`ls`、`show`、状态层和测试框架。前文「代码尚未开始实现」是初始化时的记录，当前安装与开发方式以本节为准。需要 Python ≥ 3.12、uv 和 Git；运行时只使用 Python 标准库，开发依赖为 pytest。
+
+在当前 checkout 的仓库根目录执行：
+
+```sh
+uv sync
+uv run pytest
+uv tool install -e .
+```
+
+上述命令已在 Python 3.12 上验证，测试使用临时 `SEBLAND_HOME`、临时 Git 仓库和假 CLI，不访问真实的 `~/.sebland`，不调用真实 agent。`uv tool install -e .` 是可编辑安装，命令指向安装时的 checkout；保留该目录供命令使用。
+
+安装后，在仓库外也可以执行：
+
+```sh
+sebland --help
+```
+
+将下面的 `/绝对路径/Git仓库` 换成实际仓库路径，即可创建和查看任务（这些用法已用临时仓库验证）：
+
+```sh
+sebland new --repo /绝对路径/Git仓库 --title 测试 --accept "true" --no-edit
+sebland ls
+sebland ls --json
+sebland show 任务编号
+sebland show 任务编号 --json
+```
+
+默认数据目录为 `~/.sebland`，可通过 `SEBLAND_HOME` 覆盖；读取空列表不会创建数据目录。任务编号使用本地日期，完整编号、唯一的从头前缀和尾部缩写均可用于 `show`；匹配不存在或不唯一时退出码为 3。
+
+`new` 可省略 `--accept` 先创建草稿，`show` 会提示缺少必填字段并返回 4。交互式终端设置了 `$EDITOR` 时，`new` 会打开它；`--no-edit` 可跳过。`ls` 默认隐藏已接受、已拒绝的任务，`--all` 显示全部。普通输出使用中文和 60 列窄屏布局，`ls`、`show` 支持 `--json`。
