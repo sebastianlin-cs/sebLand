@@ -23,4 +23,4 @@
 
 | 卡 | 状态 | 负责 agent |
 | --- | --- | --- |
-| [M0 骨架](m0-skeleton.md) | 待开始 | 待指派 |
+| [M0 骨架](m0-skeleton.md) | 已完成 | Codex |

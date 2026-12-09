@@ -1,8 +1,8 @@
 # M0 骨架
 
-- **状态**：待验收
-- **负责 agent**：待指派
-- **分支 / worktree**：`<agent>/m0-skeleton` · `../sebLand-worktrees/m0-skeleton`
+- **状态**：已完成
+- **负责 agent**：Codex
+- **分支 / worktree**：`codex/m0-skeleton` · `/Users/xinjielin/.codex/worktrees/m0-skeleton/sebLand`
 - **依据**：`docs/architecture.md` 第 4、5、6、8（仅锁）、9（仅 `new`/`ls`/`show`）、11、12、13 节
 - **前置**：无
 
@@ -29,19 +29,19 @@
 
 ### 验收
 
-- [ ] `uv sync` 后 `uv run pytest` 全部通过，耗时少于 30 秒
-- [ ] `uv tool install -e .` 后，在任意目录都能直接运行 `sebland --help`
-- [ ] `sebland new --repo <某个 git 仓库> --title 测试 --accept "true" --no-edit` 生成符合第 5.3、5.4 节格式的 `task.md` 和 `state.json`，并输出编号
-- [ ] 同一天连续执行 `new`，编号依次递增；测试中并发执行 `new`（多进程）不会得到重复编号
-- [ ] `--repo` 不是 git 仓库时报错，退出码 4
-- [ ] `ls` 与 `show` 的默认输出符合第 9 节（单列、宽度不超过 60）；两者都支持 `--json`
-- [ ] task.md 缺少 `accept` 时，`show` 明确提示缺什么
-- [ ] 编号支持唯一前缀；前缀有歧义或不存在时退出码 3
-- [ ] state.json 采用原子写入（有测试覆盖：写入中途失败不会留下损坏的文件）
-- [ ] `lock.py` 有测试：同一任务第二次加锁立即失败，持锁进程退出后锁自动释放
-- [ ] `SEBLAND_HOME` 生效，所有测试都不碰真实的 `~/.sebland`
-- [ ] 假 CLI 实现第 12 节列出的全部场景，并有一个冒烟测试证明可以通过 config 的 `bin` 调用到它们
-- [ ] `events.jsonl` 在 `new` 时写入一条 `created`
+- [x] `uv sync` 后 `uv run pytest` 全部通过，耗时少于 30 秒
+- [x] `uv tool install -e .` 后，在任意目录都能直接运行 `sebland --help`
+- [x] `sebland new --repo <某个 git 仓库> --title 测试 --accept "true" --no-edit` 生成符合第 5.3、5.4 节格式的 `task.md` 和 `state.json`，并输出编号
+- [x] 同一天连续执行 `new`，编号依次递增；测试中并发执行 `new`（多进程）不会得到重复编号
+- [x] `--repo` 不是 git 仓库时报错，退出码 4
+- [x] `ls` 与 `show` 的默认输出符合第 9 节（单列、宽度不超过 60）；两者都支持 `--json`
+- [x] task.md 缺少 `accept` 时，`show` 明确提示缺什么
+- [x] 编号支持唯一前缀；前缀有歧义或不存在时退出码 3
+- [x] state.json 采用原子写入（有测试覆盖：写入中途失败不会留下损坏的文件）
+- [x] `lock.py` 有测试：同一任务第二次加锁立即失败，持锁进程退出后锁自动释放
+- [x] `SEBLAND_HOME` 生效，所有测试都不碰真实的 `~/.sebland`
+- [x] 假 CLI 实现第 12 节列出的全部场景，并有一个冒烟测试证明可以通过 config 的 `bin` 调用到它们
+- [x] `events.jsonl` 在 `new` 时写入一条 `created`
 
 ## 待确认
 
@@ -50,7 +50,7 @@
 
 ## 交接
 
-- **分支与提交**：用户已将 M0 指派给 Codex；执行分支 `codex/m0-skeleton`，worktree `/Users/xinjielin/.codex/worktrees/m0-skeleton/sebLand`，基于 `22bff19`。实现和本交接在同一提交中，提交说明为 `feat: implement M0 skeleton and task state layer`。本记录不改动「派活」范围；实际负责人、分支、路径以本条执行记录为准。
+- **分支与提交**：用户将 M0 指派给 Codex；执行分支 `codex/m0-skeleton`，worktree `/Users/xinjielin/.codex/worktrees/m0-skeleton/sebLand`，基于 `22bff19`。实现提交为 `7082718`（`feat: implement M0 skeleton and task state layer`），已合并到 main；验收记录见下方。
 - **改动**：
   - 建立 Python ≥ 3.12 / uv / src 布局及 `sebland`、`python -m sebland` 入口；运行时依赖为空，开发依赖为 pytest，构建使用 uv_build。
   - 实现路径、带默认值及未知键警告的 TOML 配置、原子 mkdir 编号分配、task.md 生成/解析/校验、完整初始 State、原子状态写入、状态转移校验、追加事件与非阻塞任务锁。写状态和事件时显式要求持有对应任务锁。
@@ -67,4 +67,13 @@
   - 使用该全局命令在临时目录实际执行连续两次 new、ls --json、尾部缩写 show --json、歧义查询和无效仓库校验：通过。数据均位于临时 SEBLAND_HOME，未写真实 `~/.sebland`。
   - `git diff --check`：通过。只读审查 agent 已复核基础模块和 CLI，并独立运行过当时的 69 项测试；随后补全并发 new 验收和配置输出用例，形成上述 71 项最终测试。
 - **〔实测〕结论**：本卡不涉及
-- **未完成 / 下一步**：M0 范围内无未完成项，交用户按上方清单验收并决定是否合并 main。代码仅在本任务分支，M1 模块和真实 agent CLI 实测留给后续卡。当前全局命令是指向此 worktree 的可编辑安装，清理 worktree 前需从保留的 checkout 重新安装。
+- **未完成 / 下一步**：M0 验收通过并已合并 main，无 M0 遗留项。全局命令现指向主工程 `/Users/xinjielin/Developer/sebLand`；任务分支和 worktree 保留。M1 模块和真实 agent CLI 实测由后续任务卡安排。
+
+### 验收与合并（2026-12-09）
+
+- 用户本轮授权「按任务卡验收，没问题就合并 main」；Codex 对照上方 13 条逐项核验并全部勾选通过，独立只读审查 agent 未发现阻止合并的功能、范围或接口问题。
+- 在实现 worktree 重新运行 `uv sync --locked && uv run pytest`：**71 passed in 4.70s**。原子写入失败保护、锁随进程退出释放、全部假 CLI 场景均通过；所有测试使用临时数据目录。
+- 重新执行 `uv tool install -e .`，并在仓库外通过全局命令独立验收：含空格仓库路径、完整初始状态字段和时间、连续编号、单条 created 事件、完整编号和尾部缩写、歧义/不存在及退出码 2/3/4、JSON、60 列中文输出、缺 accept 提示、终态过滤和 12 个并发 new 的完整产物，全部通过。
+- 首次端到端脚本比较路径时未处理 macOS `/var` 与 `/private/var` 的别名；规范化验收脚本中的路径后复验通过，项目代码无需修复。
+- `git diff --check main...HEAD` 及改动范围检查通过。执行 `git merge --ff-only codex/m0-skeleton`，main 从 `22bff19` 快进至 `7082718`，无冲突。
+- 在主工程执行 `uv sync --locked`、`uv tool install -e .`：通过；安装输出确认来源已切换到 `/Users/xinjielin/Developer/sebLand`。在 `/private/tmp` 运行全局 `sebland --help` 和主工程 Python 的 `python -m sebland --help`：通过。主工程与任务分支的代码、测试及依赖文件一致。
