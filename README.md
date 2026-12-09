@@ -2,7 +2,13 @@
 
 工程代码的主目录为 `/Users/xinjielin/Developer/sebLand/`。项目的需求、功能清单和迭代计划记录在 Obsidian 的 `Project/sebLand/` 文件夹（`/Users/xinjielin/Documents/Seb's/Project/sebLand/`）。Obsidian 笔记继续独立保存，本仓库不会自动迁移或同步它们。
 
-仓库目前只有 Git 与多 agent 协作约定，尚未选择技术栈，也没有安装依赖或应用运行命令。
+技术栈已定为 Python ≥ 3.12 + uv（运行时只用标准库，测试用 pytest）。代码尚未开始实现，目前没有安装或运行命令。
+
+| 文档 | 用途 |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | 技术方案与接口契约，实现以此为准 |
+| [docs/tasks/](docs/tasks/README.md) | 任务卡：派活、执行、交接；当前任务见其中的列表 |
+| Obsidian `Project/sebLand/` | 需求、功能清单、迭代计划、试跑记录 |
 
 ## Agent 入口
 
@@ -56,7 +62,7 @@ git worktree add -b claude/first-task ../sebLand-worktrees/claude-first-task mai
 
 随后让 Claude 在新 worktree 目录中启动，其他 agent 使用各自目录和分支。通过 `git worktree list` 检查分配，避免两个 agent 同时修改同一工作目录。Codex 创建 worktree 时遵循桌面客户端的目录与关联要求。
 
-交接时提供任务目标、负责文件、分支/worktree、改动与验证结果、未完成事项。重要技术决定按需记录在仓库 `docs/` 中。
+派活和交接都通过任务卡进行：对 agent 说「读 `docs/tasks/<文件名>`，按卡开始」，agent 完成后在同一张卡上填写交接记录。流程见 [docs/tasks/README.md](docs/tasks/README.md)。
 
 ## 本地聊天记录副本
 
