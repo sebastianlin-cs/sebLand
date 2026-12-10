@@ -158,3 +158,30 @@ def m2_flow(tmp_path, git_repo, sebland_home, fake_cli, monkeypatch):
             agents=lambda: [json.loads(line) for line in fake.log.read_text().splitlines()] if fake.log.exists() else [],
         )
     return prepare
+
+
+@pytest.fixture
+def codex_app_server(tmp_path, sebland_home, monkeypatch):
+    def create(*, scenario="", timeout=8):
+        repo = Path(__file__).parents[1]
+        script = tmp_path / "m5b-fake-app-server"
+        source = repo / "tests/fakes/fake_codex_app_server.py"
+        script.write_text(f"#!{sys.executable}\n" + source.read_text().split("\n", 1)[1])
+        script.chmod(0o755)
+        sebland_home.mkdir(exist_ok=True)
+        with (sebland_home / "config.toml").open("a") as config:
+            config.write(f"\n[codex]\nbin = {json.dumps(str(script))}\ntimeout_s = {timeout}\n")
+        logs = tmp_path / "codex-calls"
+        logs.mkdir()
+        monkeypatch.setenv("SEBLAND_FAKE_CODEX_LOG", str(logs))
+        monkeypatch.setenv("SEBLAND_FAKE_CODEX_SAMPLE", str(repo / "docs/probes/m4b/codex-app-server-d4.jsonl"))
+        monkeypatch.setenv("SEBLAND_FAKE_CODEX_SCENARIO", scenario)
+        return logs
+    return create
+
+
+@pytest.fixture(autouse=True)
+def codex_replay_for_m5a(request):
+    if request.node.name == "test_replay_sessions_cross_agent_context_and_worktree":
+        request.getfixturevalue("chat_cli")
+        request.getfixturevalue("codex_app_server")()

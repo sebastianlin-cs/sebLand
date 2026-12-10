@@ -7,8 +7,6 @@ import tomllib
 from pathlib import Path
 from uuid import uuid4
 
-from sebland.adapters.base import CLIExitError, reject_overrides
-from sebland.chat.claude import PROTECTED_ARGS
 from sebland.chat.store import Problem, atomic_write, write_json
 from sebland.paths import Paths
 from sebland.state import now_iso
@@ -16,6 +14,41 @@ from sebland.state import now_iso
 NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
 DEFAULT_FIELDS = {"model": "", "allowed_tools": [], "extra_args": [], "env_passthrough": []}
 REQUIRED = ("title", "runtime", "access", "instructions")
+
+
+CLAUDE_CONTROLLED_ARGS = {
+    "--session-id", "--resume", "-r", "--continue", "-c", "--fork-session",
+    "--no-session-persistence", "--output-format", "--input-format", "--json-schema",
+    "--permission-mode", "--allowedTools", "--allowed-tools", "--plugin-dir",
+    "--append-system-prompt", "--append-system-prompt-file", "--setting-sources",
+    "--strict-mcp-config", "--ignore-user-config",
+}
+CODEX_CONTROLLED_ARGS = {"--listen", "--stdio", "--print-startup-config"}
+CODEX_CONTROLLED_KEYS = {"approval_policy", "sandbox_mode"}
+
+
+def validate_extra_args(agent: dict) -> None:
+    args = agent["extra_args"]
+    for index, arg in enumerate(args):
+        flag, _, value = arg.partition("=")
+        if arg.startswith(("--dangerously-", "--allow-dangerously-")) or "danger-full-access" in arg:
+            raise Problem(422, f"extra_args 不允许参数：{arg}")
+        if agent["runtime"] == "claude":
+            if flag in CLAUDE_CONTROLLED_ARGS or flag.startswith(("-r", "-c")):
+                raise Problem(422, f"extra_args 不允许参数：{arg}")
+            continue
+        if flag in CODEX_CONTROLLED_ARGS or flag.startswith(("--ws-", "--startup-")):
+            raise Problem(422, f"extra_args 不允许参数：{arg}")
+        if arg in {"-c", "--config"}:
+            value = args[index + 1] if index + 1 < len(args) else ""
+        elif arg.startswith("-c"):
+            value = arg[2:].removeprefix("=")
+        elif flag != "--config":
+            continue
+        key = value.partition("=")[0].strip().strip("'\"").strip()
+        if key in CODEX_CONTROLLED_KEYS:
+            parameter = f"{arg} {value}" if arg in {"-c", "--config"} else arg
+            raise Problem(422, f"extra_args 不允许参数：{parameter}")
 
 
 def _check(value: dict, *, from_disk: bool = False) -> dict:
@@ -35,15 +68,9 @@ def _check(value: dict, *, from_disk: bool = False) -> dict:
             raise Problem(422, f"{key} 必须是字符串数组")
     if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in fields["env_passthrough"]):
         raise Problem(422, "env_passthrough 必须包含有效的环境变量名")
-    try:
-        protected = PROTECTED_ARGS if fields["runtime"] == "claude" else {"--dangerously-bypass-approvals-and-sandbox"}
-        reject_overrides(fields["extra_args"], protected)
-        if any("danger-full-access" in arg for arg in fields["extra_args"]):
-            raise CLIExitError("extra_args 不允许关闭沙箱", returncode=None)
-    except CLIExitError as exc:
-        if not from_disk:
-            raise Problem(422, str(exc)) from exc
-        raise
+    # The runner validates the queued snapshot so a bad disk config gets a failed run.
+    if not from_disk:
+        validate_extra_args(fields)
     return {key: fields[key] for key in ("name", *REQUIRED, *DEFAULT_FIELDS)}
 
 

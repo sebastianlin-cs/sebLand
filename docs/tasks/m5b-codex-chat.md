@@ -1,6 +1,6 @@
 # M5b Codex 的对话运行（App Server）
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5b-codex-chat` · `/Users/xinjielin/.codex/worktrees/m5b-codex-chat/sebLand`
 - **依据**：`docs/client.md` v0.5，以第 5.2 节（App Server 的启动、续接、停止、结果）和第 9.4 节（Codex 的映射、用量）为准；另见第 5 节（agent 配置、`extra_args` 的校验）、第 6 节（对话与运行）、第 7 节（工作目录与并发）、第 9.6 节（数据目录）。M4b 卡的 D1–D10，样本 `docs/probes/m4b/codex-app-server-d4.jsonl`。`docs/architecture.md` 第 7.7 节（超时与取消）、第 7.8 节（环境变量白名单）、第 8 节（锁与后台运行）、第 14 节（安全边界）
@@ -182,4 +182,29 @@
 
 ## 交接
 
-（完成后填写：分支、worktree 和提交；改动；验证；真实试跑的结论和用量；未完成 / 下一步）
+- 开发分支为 `codex/m5b-codex-chat`，worktree 为 `/Users/xinjielin/.codex/worktrees/m5b-codex-chat/sebLand`，基线为 `384cb13`。本卡与代码位于同一个交付提交，等待验收合并。
+- Codex 通过 App Server 启动或续接对话，写入双向 RPC 日志，转译文本、工具、文件和用量事件，支持中断及后代进程清理。收到命令开始事件时也登记已知后代，以便处理 App Server 提前退出的情况。App Server 在记录后代之前退出时，操作系统已重新托管的进程可能无法通过原父进程的 PID 识别。两种 runtime 共用对话锁、上下文、工作区改动统计和终态。保存时校验额外参数，磁盘配置违反黑名单时生成失败的运行记录。Claude 在成功的工具结果到达后发布文件改动。
+- 按本机 `codex app-server generate-json-schema --experimental` 对照请求。实现了 `item/commandExecution/requestApproval` 和 `item/fileChange/requestApproval` 的 `decline`，其他服务端请求返回 JSON-RPC `-32601` 并发提示。
+- `tests/test_m5a_serve.py` 只把末尾的 Codex 失败断言改成完成且无错误。原有 Claude 写入断言在新时机下仍通过。新测试覆盖 D4 回放、续接、基线、停止、失败、审批、跨 runtime 锁、非法参数和 Claude 写入结果。`uv run pytest` 共 189 个测试通过，用时 59.44 秒。结束后按进程命令扫描 serve、runner 和假 CLI，并检查本轮记录的 23 个假 App Server 与后代 PID，均未发现残留。暂存差异的空白检查通过，文件均在本卡范围内。
+- 原生 Electron 使用 `SEBLAND_DESKTOP_BACKEND` 指向本分支的 `.venv/bin/sebland` 运行 `npm run dev`。临时 Git 仓库、临时数据目录和假 App Server 下，两次都从 @ 列表选中 Codex。第一轮在完成前看到流式文字，展开了命令和 `arithmetic.py` 的改动卡片。第二轮点「停止」，最终复测在 330 毫秒内显示「已停止」，正在执行的命令标记为「未完成」。复查本次启动的 Electron、serve、runner、假 App Server 和脱组后代均已退出。
+
+### 真实试跑
+
+macOS arm64，Codex CLI `0.174.0-alpha.17`，Claude Code `2.1.341`，使用真实登录、临时 Git 仓库和临时 `SEBLAND_HOME`。可写首轮修改了 `arithmetic.py`，单元测试通过，`changed_files` 与 `file.change` 均指出该文件。先让 Claude 回复独立标记，再次选择 Codex 后，Codex 沿用同一线程，并从本轮 prompt 收到 Claude 的标记。角色标记首次在续接时触发，专属 skill 也在续接时首次读取，回复包含两种标记。RPC 记录确认续接仍省略 `developerInstructions`，并重设了 skill 根目录。
+
+只读轮次尝试在仓库内执行 `touch`，退出码为 1，返回 `Operation not permitted`，文件未生成。本次 CLI 用内置的 exec 桥执行，命令细节可在 Codex 本地会话记录里按调用 ID 查到。这次调用没有对应的 App Server `commandExecution` 通知。停止测试确认 `/bin/sleep 47` 正在运行后发出 `turn/interrupt`，三次均在 0.2 秒内进入 `stopped`。一次停止后续接确认线程编号相同。最终复查时，`ps` 找不到本次 App Server、命令及已记录的其他后代。
+
+在试跑前、可写新开后、续接后、只读和停止测试后的检查点，两份全局配置的 SHA-256 均一致，Codex 为 `32f794a2…`，Claude 为 `9a28e775…`。这次真实 Claude 沿用了默认配置目录，并在 `~/.claude/projects/` 自动生成了试跑会话日志，超出了本卡只允许 Codex 自动写会话历史的例外。日志保留原处。真实试跑的逐轮记录在本机临时目录 `sebland-m5b-real.JY8bi3m6/trial-6f5526/result.json`。
+
+| 运行 | 状态 | 输入（不含缓存读） | 缓存读 | 缓存写 | 输出 | 推理 | 折算美元 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex 可写首轮 | done | 17,630 | 77,056 | — | 292 | 0 | — |
+| Claude 上下文 | done | 2 | 9,709 | 12,545 | 82 | 58 | 0.10395 |
+| Codex 续接、角色与 skill | done | 1,396 | 47,104 | — | 257 | 34 | — |
+| Codex 只读 | done | 8,257 | 37,888 | — | 148 | 0 | — |
+| Codex 停止（第一次） | stopped | — | — | — | — | — | — |
+| Codex 停止（第二次） | stopped | — | — | — | — | — | — |
+| Codex 停止后续接 | done | 1,414 | 73,344 | — | 351 | 0 | — |
+| Codex 停止（最终复验） | stopped | — | — | — | — | — | — |
+
+Codex 的完成轮次使用 `gpt-6.2-sol`。表中停止后的续接用量包含前两次停止的轮次，由下一次同线程完成时的累计差值计算。

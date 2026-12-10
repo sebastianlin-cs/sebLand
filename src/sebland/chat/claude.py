@@ -1,19 +1,11 @@
 """Claude Code 的对话命令和 stream-json 映射。"""
 
-import json
 from collections import defaultdict, deque
 from collections.abc import Callable
 from pathlib import Path
 
-from sebland.adapters.base import reject_overrides
+from sebland.chat.context import bound_tool_value
 
-PROTECTED_ARGS = {
-    "--permission-mode", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
-    "--output-format", "--input-format", "--json-schema", "--session-id", "--resume", "-r",
-    "--continue", "-c", "--fork-session", "--no-session-persistence", "--plugin-dir",
-    "--append-system-prompt", "--append-system-prompt-file", "--allowedTools", "--allowed-tools",
-    "--setting-sources", "--strict-mcp-config", "--ignore-user-config",
-}
 WRITE_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit"}
 
 
@@ -21,7 +13,6 @@ def build_argv(
     agent: dict, plugin_dir: Path, session: str, instructions: Path, executable: str,
     *, new_session: bool,
 ) -> list[str]:
-    reject_overrides(agent["extra_args"], PROTECTED_ARGS)
     writable = agent["access"] == "write"
     argv = [
         executable, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -37,14 +28,6 @@ def build_argv(
     else:
         argv.extend(("--resume", session))
     return argv
-
-
-def _bounded(value):
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    encoded = text.encode("utf-8", errors="replace")
-    if len(encoded) <= 4096:
-        return value
-    return encoded[:4093].decode("utf-8", errors="ignore") + "…"
 
 
 def _usage(result: dict) -> dict | None:
@@ -80,6 +63,7 @@ class ClaudeEvents:
         self._message_ids: dict[str | None, str] = {}
         self._text_blocks: dict[str, deque[int]] = defaultdict(deque)
         self._tools: dict[str, dict] = {}
+        self._file_changes: dict[str, dict] = {}
 
     def feed(self, record: dict) -> bool:
         kind = record.get("type")
@@ -95,8 +79,13 @@ class ClaudeEvents:
         elif kind == "user":
             for block in record.get("message", {}).get("content", []):
                 if isinstance(block, dict) and block.get("type") == "tool_result":
-                    self.emit("tool.end", item=block["tool_use_id"], ok=not block.get("is_error"),
-                              output=_bounded(block.get("content")))
+                    item, ok = block["tool_use_id"], not block.get("is_error")
+                    self.emit("tool.end", item=item, ok=ok, output=bound_tool_value(block.get("content")))
+                    change = self._file_changes.pop(item, None)
+                    if ok and change is not None:
+                        self.emit("file.change", **change)
+                        if change["outside"]:
+                            self.emit("notice", level="warn", text=f"Claude 改了工作目录之外的文件：{change['path']}")
         elif kind == "result":
             self._finish(record)
         return False
@@ -128,21 +117,21 @@ class ClaudeEvents:
                 item, name, tool_input = block["id"], block["name"], block.get("input")
                 if item in self._tools:
                     continue
-                self._tools[item] = {"item": item, "name": name, "input": _bounded(tool_input)}
+                self._tools[item] = {"item": item, "name": name, "input": bound_tool_value(tool_input)}
                 self.emit("tool.start", **self._tools[item])
                 if name in WRITE_TOOLS and isinstance(tool_input, dict):
-                    self._file_change(name, tool_input.get("file_path") or tool_input.get("notebook_path"))
+                    change = self._file_change(name, tool_input.get("file_path") or tool_input.get("notebook_path"))
+                    if change is not None:
+                        self._file_changes[item] = change
 
-    def _file_change(self, name: str, raw_path: object) -> None:
+    def _file_change(self, name: str, raw_path: object) -> dict | None:
         if not isinstance(raw_path, str) or not raw_path:
-            return
+            return None
         path = (self.workdir / raw_path).resolve()
         outside = not path.is_relative_to(self.workdir)
         display = str(path if outside else path.relative_to(self.workdir))
         kind = "create" if name == "Write" and not path.exists() else "edit"
-        self.emit("file.change", path=display, kind=kind, outside=outside)
-        if outside:
-            self.emit("notice", level="warn", text=f"Claude 改了工作目录之外的文件：{display}")
+        return {"path": display, "kind": kind, "outside": outside}
 
     def _finish(self, record: dict) -> None:
         self.result = record

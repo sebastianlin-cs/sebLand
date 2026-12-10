@@ -92,6 +92,7 @@ sebLand/
       git.py              # 会话的改动统计、diff 与显式提交
       runner.py           # 后台对话运行、停止与进程恢复
       claude.py           # Claude 对话命令与 stream-json 映射
+      codex.py            # Codex App Server 握手、事件映射、取消和后代清理
     paths.py              # SEBLAND_HOME 与各种路径
     config.py             # 读 config.toml（tomllib），带默认值
     ids.py                # 任务编号分配
@@ -120,7 +121,7 @@ sebLand/
 
 流水线依赖方向为 `cli / serve → taskops → runner → adapters / gitops / verify → state / taskfile / events / lock → paths / config`。`state.py` 不依赖 adapters。
 
-HTTP 通过 `serve → chat.service` 操作会话，`cli` 的后台子命令进入 `chat.runner`。这两个对话模块共用 `chat.store`、`chat.agents`、`chat.git`，runner 另用 `chat.context`、`chat.claude` 转换输入和输出。对话和流水线共用 `gitops`、`background`、进程清理和环境变量白名单。
+HTTP 通过 `serve → chat.service` 操作会话，`cli` 的后台子命令进入 `chat.runner`。这两个对话模块共用 `chat.store`、`chat.agents`、`chat.git`，`chat.runner` 用 `chat.context` 组装输入，按 runtime 调用 `chat.claude` 或 `chat.codex`，统一保存会话游标、结果和终态。两种运行时共用 `chat.context` 的工具数据长度限制。对话和流水线共用 `gitops`、`background`、进程清理和环境变量白名单。
 
 ## 5. 数据与文件
 

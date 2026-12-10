@@ -1,5 +1,6 @@
 """根据会话事件和各 agent 的游标拼接本轮输入。"""
 
+import json
 from pathlib import Path
 
 from sebland.chat.store import events
@@ -9,6 +10,14 @@ REPLY_LIMIT = 4000
 PROMPT_LIMIT = 20_000
 HISTORY = "（这个对话里你还没看过的内容，按时间顺序）\n"
 CURRENT = "（这次的消息）\n"
+
+
+def bound_tool_value(value):
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    encoded = text.encode("utf-8", errors="replace")
+    if len(encoded) <= 4096:
+        return value
+    return encoded[:4093].decode("utf-8", errors="ignore") + "…"
 
 
 def compose(thread: Path, agent: str, seen: int, cursor: int) -> str:

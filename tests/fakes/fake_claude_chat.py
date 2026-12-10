@@ -49,6 +49,18 @@ def main():
                     if child.poll() is None:
                         child.terminate()
                         child.wait()
+            if current.startswith("rejected write"):
+                emit({"type": "assistant", "message": {"id": "rejected", "content": [
+                    {"type": "tool_use", "id": item, "name": "Write", "input": {"file_path": file}}
+                    for item, file in (("denied", "../denied.txt"), ("pending", "../pending.txt"),
+                                       ("created", "success.txt"))
+                ]}})
+                time.sleep(0.15)
+                Path("success.txt").write_text("created")
+                emit({"type": "user", "message": {"content": [
+                    {"type": "tool_result", "tool_use_id": "denied", "is_error": True, "content": "denied"},
+                    {"type": "tool_result", "tool_use_id": "created", "is_error": False, "content": "ok"},
+                ]}})
             if current.startswith("edit"):
                 message = {
                     "id": "edit-msg", "content": [

@@ -294,7 +294,7 @@ def test_replay_sessions_cross_agent_context_and_worktree(http, chat_cli, git_re
         assert any(e["type"] == "notice" and e["run"] == resumed["id"] for e in http.call(thread + "/events")["events"])
     assert record["cwd"] == str(sebland_home / "worktrees" / f"t-{thread.split('/')[-1]}")
     codex = http.send(thread, "M5b", "codex")["runs"][0]["id"]
-    assert http.run(codex, "failed")["error"] == "Codex 的对话运行还没有实现（M5b）"
+    assert http.run(codex, "done")["error"] is None
 
 
 def git(repo, *args):

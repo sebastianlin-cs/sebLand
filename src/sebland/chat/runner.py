@@ -16,9 +16,8 @@ from uuid import uuid4
 
 from sebland.adapters.base import build_agent_env
 from sebland.background import runner_marker_is_active, start_background
-from sebland.chat import git
-from sebland.chat.agents import Agents
-from sebland.chat.claude import ClaudeEvents, build_argv
+from sebland.chat import claude, codex, git
+from sebland.chat.agents import Agents, validate_extra_args
 from sebland.chat.context import REPLY_LIMIT, compose
 from sebland.chat.store import ACTIVE, Problem, Store, append, atomic_write, events, locked, read_json, write_json, write_lock
 from sebland.config import Config
@@ -142,12 +141,14 @@ class ChatRun:
         self.cwd = Path(self.run["workdir"]).resolve()
         self.agents = Agents(paths)
         self.paths = paths
-        self.config = config.claude
+        self.runtime = self.run["runtime"]
+        self.config = getattr(config, self.runtime)
         self.signal = _StopSignal()
         self.lock = self.thread / "thread.lock"
-        self.mapper = ClaudeEvents(self.cwd, self.emit)
+        self.mapper = (codex.CodexEvents if self.runtime == "codex" else claude.ClaudeEvents)(self.cwd, self.emit)
         self.generation = 0
         self.new_session = False
+        self.usage_base = {}
 
     def emit(self, event_type: str, **data) -> None:
         append(self.thread, event_type, run=self.run, **data)
@@ -161,22 +162,20 @@ class ChatRun:
                         if read_json(self.path / "run.json")["status"] not in ACTIVE:
                             return
                     self.signal.check()
-                    if self.run["runtime"] == "codex":
-                        with locked(self.lock):
-                            _finish(self.thread, self.path, self.run, "failed", "Codex 的对话运行还没有实现（M5b）")
-                        return
+                    validate_extra_args(self.agent)
                     locks.enter_context(_wait_lock(self.thread / f"agent-{self.agent['name']}.lock", self.signal))
                     if self.run["access"] == "write":
                         locks.enter_context(_wait_lock(write_lock(self.paths, self.cwd), self.signal))
                     self._recover_predecessors()
                     self._invoke()
                 except StopRequested:
+                    self.run["denials"] = self.mapper.denials
                     with locked(self.lock):
                         _finish(self.thread, self.path, self.run, "stopped")
                 except Exception as exc:
                     traceback.print_exc()
                     with locked(self.lock):
-                        _finish(self.thread, self.path, self.run, "failed", str(exc) or "Claude 运行失败")
+                        _finish(self.thread, self.path, self.run, "failed", str(exc) or "对话运行失败")
         finally:
             signal.signal(signal.SIGTERM, old_signal)
 
@@ -199,7 +198,7 @@ class ChatRun:
                     if (path / "run.json").exists():
                         raise
 
-    def _session(self) -> tuple[str, int]:
+    def _session(self) -> tuple[str | None, int]:
         with locked(self.lock):
             thread = read_json(self.thread / "thread.json")
             previous = thread["agents"].get(self.agent["name"], {})
@@ -214,7 +213,8 @@ class ChatRun:
         if reason:
             self.emit("notice", level="info", text=f"@{self.agent['name']} 的{reason}，这次新开会话")
         if self.new_session:
-            return str(uuid4()), 0
+            return None, 0
+        self.usage_base = previous.get("usage_base") or {}
         return previous["session"], int(previous.get("seen", "0"))
 
     def _remember(self, **fields) -> None:
@@ -232,37 +232,85 @@ class ChatRun:
         session, seen = self._session()
         prompt = compose(self.thread, self.agent["name"], seen, int(self.cursor))
         atomic_write(self.path / "prompt.md", prompt)
+        before = git.snapshot(self.cwd) if self.run["access"] == "write" else None
+        returncode = None
+        failure = None
+        try:
+            self.signal.check()
+            if self.runtime == "codex":
+                returncode = codex.run_app_server(
+                    argv=codex.build_argv(self.config.bin, self.agent["extra_args"]),
+                    env=self._environment(), path=self.path, mapper=self.mapper, stop=self.signal,
+                    timeout=self.config.timeout_s, agent=self.agent,
+                    skill_dir=self.paths.agents / self.agent["name"] / "skills",
+                    session=session, prompt=prompt, on_thread=self._running, on_turn=self._seen,
+                )
+            else:
+                returncode = self._invoke_claude(session or str(uuid4()))
+        except Exception as exc:
+            failure = str(exc) or "对话运行失败"
+        finally:
+            if before is not None:
+                after = git.snapshot(self.cwd)
+                self.run["changed_files"] = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+        self._complete(returncode, failure)
+
+    def _invoke_claude(self, session: str) -> int:
         plugin = self.agents.plugin(self.agent["name"])
         instructions = plugin / "instructions.md"
         if not instructions.exists() or instructions.read_text(encoding="utf-8") != self.agent["instructions"]:
             instructions = self.path / "instructions.md"
             atomic_write(instructions, self.agent["instructions"])
-        argv = build_argv(self.agent, plugin, session, instructions, self.config.bin, new_session=self.new_session)
-        before = git.snapshot(self.cwd) if self.run["access"] == "write" else None
-        try:
-            self.signal.check()
-            returncode = self._process(argv, session)
-            self.signal.check()
-        finally:
-            if before is not None:
-                after = git.snapshot(self.cwd)
-                self.run["changed_files"] = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+        argv = claude.build_argv(self.agent, plugin, session, instructions, self.config.bin, new_session=self.new_session)
+        return self._process(argv, session)
+
+    def _environment(self) -> dict:
+        return build_agent_env([*self.config.env_passthrough, *self.agent["env_passthrough"]])
+
+    def _complete(self, returncode: int | None, failure: str | None) -> None:
         mapper = self.mapper
+        if self.runtime == "codex":
+            completed = mapper.result is not None and mapper.result.get("status") == "completed"
+            label, missing = "Codex", "没有成功的 turn/completed"
+            usage = mapper.usage_since(self.usage_base)
+        else:
+            completed = mapper.result is not None and mapper.error is None
+            label, missing = "Claude", "没有 result"
+            usage = mapper.usage
+        error = failure or mapper.error
+        if error is None and not completed:
+            with (self.path / "stderr.log").open(encoding="utf-8", errors="replace") as stderr:
+                tail = "".join(deque(stderr, maxlen=6)).strip()[-4000:]
+            error = f"{label} 退出码 {returncode}，{missing}" + (f"：{tail}" if tail else "")
         with locked(self.lock):
             self.signal.check()
-            if mapper.result is None:
-                with (self.path / "stderr.log").open(encoding="utf-8", errors="replace") as stderr:
-                    tail = "".join(deque(stderr, maxlen=6)).strip()[-4000:]
-                error = f"Claude 退出码 {returncode}，没有 result" + (f"：{tail}" if tail else "")
-                _finish(self.thread, self.path, self.run, "failed", error)
-                return
-            self.run.update(denials=mapper.denials, usage=mapper.usage)
+            self.run.update(denials=mapper.denials, usage=usage)
             if mapper.reply is not None:
                 atomic_write(self.path / "reply.md", mapper.reply)
                 self.emit("message.agent", text=mapper.reply[:REPLY_LIMIT], truncated=len(mapper.reply) > REPLY_LIMIT)
-            if mapper.usage is not None:
-                self.emit("usage", **mapper.usage)
-            _finish(self.thread, self.path, self.run, "failed" if mapper.error else "done", mapper.error)
+            if usage is not None:
+                if self.runtime == "codex":
+                    self._remember(usage_base=mapper.total)
+                self.emit("usage", **usage)
+            _finish(self.thread, self.path, self.run, "failed" if error else "done", error)
+
+    def _running(self, session: str, model: str | None) -> None:
+        with locked(self.lock):
+            self.signal.check()
+            self.run.update(status="running", started_at=now_iso(), session=session, new_session=self.new_session)
+            state = {"session": session, "config_hash": self.agent["config_hash"]}
+            if self.runtime == "claude":
+                state["seen"] = self.cursor
+            elif self.new_session:
+                state.update(usage_base=0, seen="0")
+            self._remember(**state)
+            write_json(self.path / "run.json", self.run)
+            self.emit("run.status", status="running", session=session, new_session=self.new_session,
+                      model=model or self.agent["model"])
+
+    def _seen(self) -> None:
+        with locked(self.lock):
+            self._remember(seen=self.cursor)
 
     def _read_line(self, line: bytes, session: str) -> None:
         try:
@@ -270,14 +318,7 @@ class ChatRun:
         except ValueError:
             return
         if isinstance(event, dict) and self.mapper.feed(event):
-            session = self.mapper.session or session
-            with locked(self.lock):
-                self.signal.check()
-                self.run.update(status="running", started_at=now_iso(), session=session, new_session=self.new_session)
-                self._remember(session=session, config_hash=self.agent["config_hash"], seen=self.cursor)
-                write_json(self.path / "run.json", self.run)
-                self.emit("run.status", status="running", session=session, new_session=self.new_session,
-                          model=self.mapper.model or self.agent["model"])
+            self._running(self.mapper.session or session, self.mapper.model)
 
     def _stream(self, process: subprocess.Popen, prompt: bytes, raw, session: str, deadline: float) -> None:
         pending = b""
@@ -304,8 +345,7 @@ class ChatRun:
                         if offset == len(prompt):
                             selector.unregister(key.fd)
                             process.stdin.close()
-                            with locked(self.lock):
-                                self._remember(seen=self.cursor)
+                            self._seen()
                         continue
                     chunk = os.read(key.fd, 65536)
                     if not chunk:
@@ -320,7 +360,7 @@ class ChatRun:
                 self._read_line(pending, session)
 
     def _process(self, argv: list[str], session: str) -> int:
-        env = build_agent_env([*self.config.env_passthrough, *self.agent["env_passthrough"]])
+        env = self._environment()
         deadline = time.monotonic() + self.config.timeout_s
         prompt = (self.path / "prompt.md").read_bytes()
         with (self.path / "raw.jsonl").open("wb") as raw, (self.path / "stderr.log").open("wb") as stderr:
