@@ -1,6 +1,6 @@
 # M6 桌面客户端
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m6-desktop` · `/Users/xinjielin/.codex/worktrees/m6-desktop/sebLand`
 - **依据**：`docs/client.md` 第 9 节（接口契约，以它为准）、第 10 节（桌面客户端），以及第 6.1、6.4、7 节（发消息、运行、diff 与提交）；M4 的 C1–C3 实测（`docs/tasks/m4-client-probe.md`）
@@ -111,16 +111,16 @@ desktop/
 
 ### 验收
 
-- [ ] 在 `desktop/` 下，`npm ci`、`npm run typecheck`、`npm test`、`npm run build` 都成功；测试结束后没有遗留的假服务进程
-- [ ] 测试覆盖上面「测试」列出的每一项；窗口的安全选项有测试断言
-- [ ] `npm run dev` 打开窗口并连上假服务：添加项目、新建会话、`@codex` 发消息后，实时看到流式文字、工具调用、文件改动和最终回复；`outside` 的改动和被拒绝的操作有标记；运行中点停止后，这一块显示「已停止」
-- [ ] 不写 @ 时，默认发给上一个回复的 agent；输入框上方显示收件人，可以改
-- [ ] `/task` 生成任务卡片，按钮随状态变化；勾选 reset 的重试会先弹窗确认
-- [ ] diff 和提交、agent 管理、会话设置，都能用假服务走通一遍
-- [ ] 用测试开关断开 SSE 后，界面显示「已断开」，随后自动接上
-- [ ] `npm run package` 打出 .app。设置 `SEBLAND_DESKTOP_BACKEND` 指向假服务、直接运行 app 里的可执行文件时，可以正常使用；不设时（M5 之前还没有 `sebland serve`），从 Finder 打开显示后端启动失败的错误页，附 stderr，不白屏
-- [ ] 通知：窗口不在前台时运行结束，有 macOS 通知，或者按上面的要点退回 Dock 跳动和角标；交接里写明实际是哪种
-- [ ] `desktop/README.md` 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及 `desktop/` 和本卡
+- [x] 在 `desktop/` 下，`npm ci`、`npm run typecheck`、`npm test`、`npm run build` 都成功；测试结束后没有遗留的假服务进程
+- [x] 测试覆盖上面「测试」列出的每一项；窗口的安全选项有测试断言
+- [x] `npm run dev` 打开窗口并连上假服务：添加项目、新建会话、`@codex` 发消息后，实时看到流式文字、工具调用、文件改动和最终回复；`outside` 的改动和被拒绝的操作有标记；运行中点停止后，这一块显示「已停止」
+- [x] 不写 @ 时，默认发给上一个回复的 agent；输入框上方显示收件人，可以改
+- [x] `/task` 生成任务卡片，按钮随状态变化；勾选 reset 的重试会先弹窗确认
+- [x] diff 和提交、agent 管理、会话设置，都能用假服务走通一遍
+- [x] 用测试开关断开 SSE 后，界面显示「已断开」，随后自动接上
+- [x] `npm run package` 打出 .app。设置 `SEBLAND_DESKTOP_BACKEND` 指向假服务、直接运行 app 里的可执行文件时，可以正常使用；不设时（M5 之前还没有 `sebland serve`），从 Finder 打开显示后端启动失败的错误页，附 stderr，不白屏
+- [x] 通知：窗口不在前台时运行结束，有 macOS 通知，或者按上面的要点退回 Dock 跳动和角标；交接里写明实际是哪种
+- [x] `desktop/README.md` 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及 `desktop/` 和本卡
 - [ ] 人工核对（用户）：用 `npm run dev` 走一遍对话、停止、任务卡片和提交，界面可用
 
 ## 待确认
@@ -130,6 +130,37 @@ desktop/
 
 2. **任务操作的成功响应**：`docs/client.md` 第 9.3 节约定返回对应 CLI 的 `--json` 输出。当前 `stop`、`accept`、`reject`、`clean` 在 CLI 中只有文本输出，`answer`、`approve`、`retry` 返回任务状态 JSON。需明确前四个操作的 HTTP 成功响应。界面在成功后读取任务详情。
    - **答复**（2026-12-10）：用户确认这四个操作返回 HTTP 200 和任务状态 JSON，与其余任务操作一致。
+
+3. **@ 的识别**（Claude 审核时发现）：第 9.3 节原来的规则是「前面不是字母、数字或 `@`」，中文也算字母，所以「请@codex 看看」不算 @ 了 codex。
+   - **答复**（2026-12-10）：用户决定：输入 `@` 后，输入框上方弹出 agent 列表，从列表里选中才算调用；正常打出来的 `@` 不算。已写进 `docs/client.md` v0.4 第 6.1、9.3 节，界面和假服务的修改见 M6b 卡。
+
+### Claude 审核 `codex/m6-desktop`（2026-12-10，审核时 HEAD 为 `17448db`）
+
+`codex/m6-desktop` 从 `657cb09` 开始，用一个提交 `17448db` 完成，只涉及 `desktop/` 和本卡。审核时在 worktree 的 `desktop/` 里（Node 24.21.0，用已装好的 `node_modules`，没有重跑 `npm ci`）：`npm run typecheck` 通过，`npm test` 13 项通过（5.4 秒），`npm run build` 通过；测试没有留下假服务进程（当时另有一个 11:32 启动的 `npm run dev` 带着假服务在运行，早于审核，没有动它）。`release/mac-arm64/sebLand.app` 在，约 259 MB；没有重跑 `npm run package`，也没有操作界面。测试名称与「测试」一节列的各项都对得上。
+
+安全相关的代码逐项看过，符合第 9.1、10 节和本卡的要点：
+
+- 窗口开 `contextIsolation`、`sandbox`，关 `nodeIntegration`，写成导出的常量，有测试断言；
+- 跳转和新窗口只放行后端的源，其他的 http、https 交给系统浏览器，别的协议忽略；
+- preload 只暴露令牌、选文件夹、打开外部链接和通知；主进程的每个 IPC 都核对发送方是主窗口的主框架、地址同源，令牌只交给同源页面；
+- 权限请求只放行剪贴板写入；构建出的界面带严格的 CSP；
+- 开发代理核对 Host 和 Origin，去掉 Origin、带上令牌；
+- 握手核对端口范围和 64 位十六进制令牌，10 秒超时；退出时先 SIGTERM，3 秒后 SIGKILL；
+- SSE 解析能处理跨块的帧和 `\r\n`，重连后按游标去重。
+
+**必须改**：无。
+
+**跟进**（写进 [M6b 卡](m6b-desktop-followup.md)）：
+
+1. **@ 的规则改了**：见「待确认」第 3 条，界面和假服务都要改。
+2. **未完成的工具调用**：运行结束后，没有 `tool.end` 的工具调用仍显示「运行中」。第 9.4 节补了规则：运行进入终态后显示「未完成」。
+3. **中断的任务**：`TaskSummary` 和任务详情里有 M3 加的 `interrupted`，界面还没用上；第 9.3 节加了 `run` 操作（待用户确认，见 M5a 卡），卡片上要能继续中断的任务。
+4. **开发依赖的安全提示**：完整的 `npm audit` 有 12 项，其中 `tar` 1 项高危，都在开发依赖（打包工具链）里，不进 app。建议看看能否不升大版本就消掉。
+5. **根目录 README** 还没有指向 `desktop/README.md` 的说明。
+
+**人工核对**（验收最后一条，留给用户）：用 `npm run dev` 走一遍对话、停止、任务卡片和提交；原生的选择文件夹面板也请实际点一次（Codex 那边当时锁屏了）。
+
+**结论**：通过。用户 2026-12-10 决定合入，合并提交 `de0a106`，没有推送。
 
 ## 交接
 

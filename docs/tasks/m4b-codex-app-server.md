@@ -1,6 +1,6 @@
 # M4b Codex App Server 实测
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m4b-app-server` · `/Users/xinjielin/.codex/worktrees/m4b-app-server/sebLand`
 - **依据**：`docs/client.md` 第 2 节（agent 的个人设置、Codex 的对话运行），第 5.2、9.4 节中标〔M4b〕的项；`docs/architecture.md` 第 7.8 节（环境变量白名单）、第 14 节（安全边界）
@@ -66,6 +66,28 @@
 1. **第 5.2 节需避免 App Server 自动写全局信任。** 对未配置信任的 Git 仓库，显式 `thread/start.cwd` 加上有效可写权限触发信任持久化。D3 补测可把目标目录传给子进程启动器，并省略 `thread/start.cwd`，随后核验服务返回的工作目录和沙箱；本机实测此方法可以写工作区并跑测试，同时保持配置哈希。请定稿时明确首次启动的 `cwd` 位置及续接的显式覆盖规则。 [同版本信任逻辑](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server/src/request_processors/thread_processor.rs#L1436-L1509)
 2. **第 5.2 节需明确可写范围和工具边界。** `workspace-write` 可继承个人设置中的额外写入根及默认临时目录权限。D7 给出了收紧工作区和网络的实测参数。个人插件可以暴露独立工具，工具清单只能确认入口存在。D9 证实正常持久化的线程也出现在 Codex 桌面历史中。
 3. **第 9.4 节需补齐通知、停止和用量映射。** 区分部分文本、完整进度消息与最终回复，按 `item.id` 配对工具；停止可能缺少工具终态乃至整轮终态。`tokenUsage.total` 是线程累计，`last` 是最末模型请求，不能把一次 `last` 当作整轮。D7 有失败的工具调用未生成结构化完成项，拒绝展示要以实际收到的证据为准。
+
+### Claude 审核 `codex/m4b-app-server`（2026-12-10，审核时 HEAD 为 `b9888e1`）
+
+`codex/m4b-app-server` 从 `99792a5` 开始，用一个提交 `b9888e1` 完成。6 条验收逐条核对：
+
+- D1–D10 都有结论，每条都写了对第 5.2、9.4 节的影响。
+- 样本 100 行，逐行解析都是合法的 JSON，有双向握手、两次命令执行、一次文件改动和 `turn/completed`；邮箱扫描没有输出。
+- `git diff --stat main...HEAD` 只有本卡和 `docs/probes/m4b/`。
+- `~/.codex/config.toml` 的哈希变了，交接写明了时间和来源：App Server 给两个临时仓库写了信任记录。Claude 另外查了同版本的源码（`thread_processor.rs` 的 `thread_start_task`）：只有请求显式带 `cwd`、这个仓库还没有信任记录、不是无项目的配置、而且有效权限能写这个目录时才会写；不传 `cwd` 时不写。这与 Codex 的补测一致。
+- 没有遗留的 app-server 或测试进程；用量已记录。
+
+**必须改**：无。
+
+**「待确认」的答复**（Claude 定稿，写进了 `docs/client.md` v0.4）：
+
+1. **启动的 cwd**：App Server 以工作目录作为进程的 cwd 启动，thread/start、thread/resume 都不传 `cwd`；沙箱和审批策略在两者里都显式传，再核对返回值（第 5.2 节）。M5b 的验收要在没有信任记录的仓库里实测：可写的新开和续接前后，`config.toml` 的哈希都不变。
+2. **可写范围和工具边界**：`workspace-write` 沿用个人设置（`$TMPDIR` 和额外的可写目录），与「沿用个人设置」的决定一致，不用 D7 的收紧参数；写到工作目录之外的改动在对话里标出。插件和 MCP 由用户决定全部沿用（2026-12-10），单个 agent 可以用 `extra_args` 关掉。线程会出现在 Codex 桌面版的历史里，写进了第 5 节。
+3. **通知、停止和用量**：第 9.4 节加了 Codex 的映射表：文字按 `itemId`、工具按 `item.id` 配对，phase 为 final_answer 的是最终回复；没有结束事件的工具调用，服务端不补，界面显示「未完成」；没有 `turn/completed` 就不算成功，即使退出码是 0；用量 = 本轮最后一次 `total` − 基线，基线记在 thread.json，被停止的运行不更新基线。
+
+**全局配置**：两条临时信任记录经用户同意，2026-12-10 由 Claude 删除（先备份为 `~/.codex/config.toml.bak-sebland-20261210`）。删除后 `config.toml` 的哈希回到实测前的 `f873ebe…`。
+
+**结论**：通过。用户 2026-12-10 决定合入，合并提交 `8906fb3`，没有推送。
 
 ## 交接
 

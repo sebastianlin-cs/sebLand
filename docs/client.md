@@ -1,6 +1,6 @@
 # sebLand 客户端与多 agent 协作设计
 
-版本 0.3 · 2026-12-09 · 状态：**接口已定稿**。第 9 节是 M5（本地服务）和 M6（桌面客户端）共同遵守的契约；Codex 对话运行的细节（标〔M4b〕）等 App Server 实测后补齐
+版本 0.4 · 2026-12-10 · 状态：**接口已定稿**。第 9 节是 M5（本地服务）和 M6（桌面客户端）共同遵守的契约。v0.4 按 M4b 实测补齐了 Codex 的对话运行（第 5.2、9.4 节），按用户决定改了 @ 的规则（第 6.1、9.3 节）
 
 本文设计 sebLand 的下一阶段：一个本地桌面客户端，用对话的方式指挥多个 agent 协作。命令行、任务流水线、状态文件等核心部分仍以 `docs/architecture.md` 为准，本文只描述在它之上新增的部分。
 
@@ -32,6 +32,8 @@
 | 里程碑顺序 | M2、M3 照原计划；M4 只做实测，与 M2 同时进行（第 12 节） | 用户已确认（2026-12-09） |
 | agent 的个人设置 | 沿用你本机 CLI 的个人设置：Claude 的设置、插件和 MCP，Codex 的 `config.toml`；agent 之间的差别只靠每次运行叠加的参数（第 5 节） | 用户已确认（2026-12-09） |
 | Codex 的对话运行 | 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`（第 5.2 节） | 用户已确认（2026-12-09） |
+| @ 调用 agent | 输入 `@` 后从弹出的列表里选中 agent 才算调用；直接打出来的 `@名字` 只是普通文字（第 6.1、9.3 节） | 用户已确认（2026-12-10） |
+| Codex agent 的插件和 MCP | 全部沿用个人设置，不默认禁用；单个 agent 不需要时用 `extra_args` 关掉（第 5、5.2 节） | 用户已确认（2026-12-10） |
 
 ## 3. 总体结构
 
@@ -100,9 +102,10 @@ env_passthrough = []       # 与架构第 7.8 节的白名单规则相同
 - **配置哈希**：`agent.toml`、`instructions.md` 和 `skills/` 下所有文件（按路径排序）的 sha256。每个 agent 会话记下开始时的哈希，配置变了就新开会话（第 6.2 节）。
 - **沿用个人设置**（用户决定）：sebland 不加任何隔离个人设置的参数（不用 `--setting-sources`、`--strict-mcp-config`、`--ignore-user-config`），agent 带着你本机 CLI 的设置、插件和 MCP 运行，agent 之间的差别只靠下面这些每次运行叠加的参数。由此带来两点：
   - Claude 个人设置里的额外目录（`additionalDirectories`）对 agent 同样开放（M4 A6）。第 7 节会在对话里标出写到工作目录之外的改动。
-  - Codex 个人设置里的插件和 MCP 在无人值守时是否可用，由 M4b 实测（第 13 节）。
+  - Codex 个人设置里的插件和 MCP 对 agent 同样可用（M4b D8：浏览器、Chrome、Computer Use 插件，node_repl、cua_repl、codex_apps 等 MCP）。审批策略是 never，agent 可以不经确认直接调用它们；用户知道这一点，决定全部沿用（2026-12-10）。单个 agent 不需要时，用 `extra_args` 关掉（第 5.2 节）。
+  - sebland 建的 Codex 线程也会出现在 Codex 桌面版的历史列表里（M4b D9）。
 - 项目自己的说明文件（`CLAUDE.md`、`AGENTS.md`）照常加载；sebland 的角色说明加在它们后面，不替换。
-- 不改全局配置：`~/.claude`、`~/.codex` 里的文件都不写。
+- 不改全局配置：`~/.claude`、`~/.codex` 里的文件都不写，也不让 CLI 替 sebland 写（Codex App Server 会自动写入项目信任，第 5.2 节的启动方式避开了它）。
 - 架构第 14 节的安全边界照旧：永远不使用跳过权限或关闭沙箱的参数。
 
 ### 5.1 Claude Code（M4 实测，2.1.341）
@@ -129,37 +132,44 @@ claude -p --output-format stream-json --verbose --include-partial-messages
 | SIGTERM 后退出 143，没有 result 事件；之后可以续接，CLI 记得被中断的那一轮（A7） | 停止后的下一次 @ 仍接着同一个会话 |
 | 能在别的目录续接，工具在新目录执行，上下文保留（A3） | 仍按第 7 节固定工作目录 |
 
-### 5.2 Codex：对话用 App Server（细节待 M4b）
+### 5.2 Codex：对话用 App Server（M4b 实测，0.174.0-alpha.17）
 
-每次运行由 runner 启动一个 App Server 进程，本轮结束就退出，不常驻：
+每次运行由 runner 启动一个 App Server 进程，本轮结束就退出，不常驻。方法和字段的写法以 M4b 的样本（`docs/probes/m4b/`）和 `codex app-server generate-json-schema --experimental` 导出的协议为准；下文的 D1–D10 指 M4b 卡里的实测项。
 
 ```text
-codex app-server --listen stdio:// [extra_args…]
-  → initialize（打开 capabilities.experimentalApi）
-  → skills/extraRoots/set：~/.sebland/agents/<名字>/skills            # 只对这个进程生效（M4 B5）
-  → 新开会话：thread/start（工作目录、沙箱、审批策略 never、模型、开发者说明 = instructions.md）
-    接着上次：thread/resume（thread id）〔M4b〕
-  → turn/start（提示词）→ 读通知，直到本轮结束
+进程的工作目录（cwd）设为这次运行的工作目录：
+codex app-server --listen stdio:// -c 'approval_policy="never"' -c 'sandbox_mode="read-only"' [extra_args…]
+  → initialize {clientInfo, capabilities: {experimentalApi: true}}，成功后发 initialized
+  → skills/extraRoots/set {extraRoots: ["~/.sebland/agents/<名字>/skills"]}   # 只对这个进程有效，续接也要重设（D2、D5）
+  → 新开会话：thread/start {sandbox, approvalPolicy: "never", developerInstructions: instructions.md 的内容, ephemeral: false, model?}
+    接着上次：thread/resume {threadId, excludeTurns: true, sandbox, approvalPolicy: "never"}
+    两者都不传 cwd
+  → 核对返回的 cwd 和沙箱，与预期不符就结束这次运行，记为 failed
+  → turn/start {threadId, input: [{type: "text", text: 提示词, text_elements: []}]}
+  → 读通知，直到 turn/completed（第 9.4 节）
   → 关闭 stdin，等进程退出
 ```
 
-- 沙箱：access = read 用 read-only，write 用 workspace-write；审批策略 never。永远不用 danger-full-access。
-- thread id 从 thread/start 的返回里取，记进 thread.json。
-- 停止：先发 `turn/interrupt`〔M4b〕，2 秒内本轮没有结束，就给进程组发 SIGTERM。
-- 选 App Server 是为了按 agent 加载 skills：`codex exec` 没有只对一次运行生效的 skills 参数（M4 B5）。代价是要用实验性接口，事件流也是另一套。
-- **M4b 要确认**（`docs/tasks/m4b-codex-app-server.md`）：
-  - 各方法的参数名，通知的种类和字段，用量字段；
-  - 跨进程续接，两种停止方式，会不会出现审批请求；
-  - 启动耗时，个人设置里的插件和 MCP 是否可用，与 Codex 应用同时运行有没有冲突。
-- **后备**：如果 M4b 发现 App Server 不可行，就退回 `codex exec`，skills 怎么加载由用户另行决定。exec 的参数顺序见 M4 B2：`-C`、`-s` 放在 `exec` 和 `resume` 之间，`--json`、`-m` 放在 `resume` 之后；角色说明用 `-c developer_instructions=…`（B4）。
+- **不传 cwd**：thread/start 带上 `cwd`、又有写权限时，App Server 会把这个仓库的信任（`trust_level = "trusted"`）写进 `~/.codex/config.toml`（M4b 实测写进了两条，同版本的源码也是这样）。把进程的 cwd 设为工作目录、请求里不传 `cwd`，实测能正常改文件、跑测试，配置不变。续接也不传：工作目录确定后不再变（第 7 节），进程的 cwd 就是原来的目录。
+- **沙箱**：access = read 用 `read-only`，write 用 `workspace-write`，新开和续接都要显式传（续接时不传会退回进程级的 read-only，D5）。进程级的两个 `-c` 是兜底：请求漏传时，不会落到个人设置里更宽的值。永远不用 `danger-full-access`。
+- **可写范围沿用个人设置**：`workspace-write` 除了工作目录，还能写 `$TMPDIR` 和个人设置里额外的可写目录（D3）。和 Claude 的额外目录一样，写到工作目录之外的改动在对话里标出（第 7 节）。
+- 返回里的 `thread.id` 记进 thread.json，`model` 用作 `run.status` running 的 `model`。
+- **角色说明**：只在新开时传，续接时不传（与 Claude 相同，第 5.1 节）。M5 用真实 CLI 确认续接后角色说明仍然生效；不生效时改为续接也传 `developerInstructions`，并在交接里写明。
+- **停止**：先发 `turn/interrupt {threadId, turnId}`，实测约 20 毫秒后收到 `turn/completed`（status 为 interrupted），然后关闭 stdin，等进程退出。2 秒内没有收到 `turn/completed`，就给进程组发 SIGTERM，之后同架构第 7.7 节。
+- **残留进程**：App Server 的部分后代进程不在它的进程组里（D6），正常退出后也可能短暂存活（D1）。所以关闭 stdin 或发 SIGTERM 之前，先用 `ps` 记下它的全部后代；App Server 退出后，对还在的后代逐个终止，终止前核对启动时间（同 M3 的 `child.json`），以免误杀进程号被重用的进程。
+- **结果**：收到过停止请求的记为 stopped；`turn/completed` 的 status 是 completed 时记为 done；其他情况都记为 failed，包括进程在 `turn/completed` 之前就退出了，即使退出码是 0（D6：SIGTERM 后退出码也是 0）。
+- **审批请求**：审批策略为 never 时，实测没有收到审批请求（D7）。万一收到服务端发来的请求：命令和文件改动的审批，用原来的 `id` 回复 `{"decision": "decline"}`，记进 denials；其他请求回 JSON-RPC 错误。两种都出一条 `notice`。
+- **插件和 MCP**：个人设置里的插件和 MCP 在线程里都可见，按用户决定全部沿用（第 2、5 节）。单个 agent 不需要时，在 `extra_args` 里加 `-c features.plugins=false`、`-c mcp_servers.<名字>.enabled=false`（D1 实测有效）。MCP 在建线程之后异步启动，启动失败不影响线程（D1），sebland 不等它们。
+- **启动开销**：initialize 约 40–75 毫秒，thread/start 约 90 毫秒（D1）。
+- **后备**：以后 App Server 不能用时，`codex exec … resume <thread id>` 能接着 App Server 建的线程（D10），但 `codex exec` 没有只对一次运行生效的 skills 参数（M4 B5），到时由用户决定。exec 的参数顺序见 M4 B2。
 - 流水线任务（架构第 7.3 节）照旧用 `codex exec`，不受影响。
 
 ## 6. 对话与运行
 
 ### 6.1 发消息
 
-- **有 @**：每个被 @ 的 agent 各起一个运行，并行执行。
-- **没有 @**：交给中控。中控还没启用时，界面默认发给本会话里上一个回复你的 agent，输入框上方显示这条消息会发给谁，可以改；会话里还没有 agent 回复过时，提示用 @ 指定。
+- **用 @ 选 agent**：在输入框里打 `@`，输入框上方弹出 agent 列表，从列表里选中才算调用；直接打出来或粘贴进来的 `@名字` 只是普通文字（用户决定，2026-12-10）。这样消息里提到别的 agent 时不会误发给它，例如只选 @codex，再写「按 @claude 上面的方案实现」。选中的每个 agent 各起一个运行，并行执行。
+- **没有选**：交给中控。中控还没启用时，界面默认发给本会话里上一个回复你的 agent，输入框上方显示这条消息会发给谁，可以改；会话里还没有 agent 回复过时，提示用 @ 选择。
 - **`/task`**：把这条消息变成一个流水线任务（现有的 design → implement → verify），用项目的默认 base 和验收命令，在对话里显示为任务卡片；卡片上的按钮对应 answer、approve、retry、stop、accept、reject、clean。项目还没设验收命令时，提示先设置。
 
 ### 6.2 接着上次的会话
@@ -190,7 +200,7 @@ codex app-server --listen stdio:// [extra_args…]
 ……
 ```
 
-这样你可以直接说「@codex 按 @claude 上面的方案实现」，不需要复制粘贴。单条回复超过 4000 字符时截断，附上全文的文件路径（`runs/<rid>/reply.md`），agent 需要时可以自己去读。总长度上限先按 2 万字符设计，超出时从最早的内容开始省略，用起来再调。
+这样你可以直接说「@codex 按 @claude 上面的方案实现」（只从列表里选 @codex），不需要复制粘贴。单条回复超过 4000 字符时截断，附上全文的文件路径（`runs/<rid>/reply.md`），agent 需要时可以自己去读。总长度上限先按 2 万字符设计，超出时从最早的内容开始省略，用起来再调。
 
 ### 6.4 一次运行
 
@@ -302,7 +312,7 @@ Run      {id, thread, agent, runtime, access, status, session, new_session, work
 Agent    {name, title, runtime, access, model, allowed_tools, extra_args, env_passthrough,
           instructions, skills: [名字], config_hash}
 Event    {cursor, ts, type, run, agent, data}        # 第 9.4 节
-TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的一项相同
+TaskSummary  {id, title, status, stage, interrupted, updated_at}  # 与 sebland ls --json 的一项相同；interrupted 见架构第 8 节（M3）
 ```
 
 - `Thread.workdir`：第一次运行之前是 null；项目目录模式是项目路径，worktree 模式是 `$SEBLAND_HOME/worktrees/t-<会话编号>`，此时 `branch` 是 `sebland/t-<会话编号>`。
@@ -333,23 +343,24 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 | `PUT /api/agents/{name}` | 同上，`name` 不能改 | Agent |
 | `DELETE /api/agents/{name}` | — | 204；目录移到 `~/.sebland/agents/.trash/` |
 | `GET /api/tasks/{id}` | — | 与 `sebland show ID --json` 相同 |
-| `POST /api/tasks/{id}/{action}` | 见下 | 与对应命令加 `--json` 的输出相同 |
+| `POST /api/tasks/{id}/{action}` | 见下 | 200，操作之后的任务详情（与 `GET /api/tasks/{id}` 相同） |
 | `GET /api/stream` | — | SSE：左栏状态和系统通知（第 9.5 节） |
 
 **发消息的规则**：
 
-- 文本里的 `@名字`（前面不是字母、数字或 `@`）就是收件人。名字必须是已有的 agent，否则 422，并列出可用的名字。
-- 没有 @ 时用 `to`。`to` 也没有时，中控启用就交给中控（M7），否则 422（「请用 @ 指定 agent」）。默认收件人（上一个回复你的 agent）由界面算出来放进 `to`，服务端不猜。
+- 收件人只看 `to`：界面把从 `@` 列表里选中的 agent 按顺序放进 `to`；一个都没选时，放默认收件人（上一个回复你的 agent，由界面算出来，服务端不猜）。服务端不从文本里解析 `@`，文本原样保存、原样转给 agent（第 6.1 节，用户决定，2026-12-10）。
+- `to` 里的名字必须是已有的 agent，否则 422，并列出可用的名字；重复的名字只算一次。`to` 为空或省略时，中控启用就交给中控（M7），否则 422（「请用 @ 选择 agent」）。
 - 每个收件人起一个运行。服务端先写 `message.user` 事件和各个运行的 `run.status`（queued），再启动 runner，然后返回 202。
 - `/task` 开头的消息：第一行 `/task` 后面是标题，其余各行是目标。用项目的 `base` 和 `accept` 新建流水线任务，在后台运行（M3）；项目没有设置 `accept` 时 422。
 
-**流水线任务的操作**：`{action}` 对应 M2 的命令。服务端不需要 `--no-run`，需要继续运行时都在后台继续。
+**流水线任务的操作**：`{action}` 对应 M2、M3 的命令。服务端不需要 `--no-run`，需要继续运行时都在后台继续，与 M3 的命令一样等 runner 就绪后才返回。成功时都返回 200 和操作之后的任务详情（用户确认，2026-12-10，见 M6 卡「待确认」第 2 条）。
 
 | action | 请求 |
 | --- | --- |
 | `answer` | `{"qid", "text"}`，一次答一题 |
 | `approve` | `{}` |
 | `retry` | `{"from": "design"\|"implement"\|"verify", "reset"?: true}`。带 `reset` 前，界面先弹窗列出将要执行的 git 命令，你确认后才发送 |
+| `run` | `{}`。只用于中断的任务（`interrupted` 为 true）：在后台从当前阶段继续，与命令行的 `sebland run ID` 相同（M3） |
 | `stop`、`accept`、`reject` | `{}` |
 | `clean` | `{"force"?: true}` |
 
@@ -380,6 +391,8 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 | `thread.update` | `{"title"?, "mode"?, "workdir"?, "reset_agents"?: [名字]}` | 会话本身的变化 |
 | `notice` | `{"level": "info"\|"warn", "text"}` | 提示，例如「@codex 的配置变了，这次新开会话」「@claude 改了工作目录之外的文件」 |
 
+运行被停止或出错时，可能有 `tool.start` 没有对应的 `tool.end`（Claude 被停止时；Codex 见 M4b D6、D7）。服务端只记实际收到的事件，不补；界面在运行进入终态后，把这些工具调用显示为「未完成」。
+
 **Claude 的映射**（依据 A1 样本 `docs/probes/m4/claude-a1.jsonl`，M5 用它做测试数据）：
 
 | CLI 输出 | 转成 |
@@ -393,18 +406,27 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 | 其他（`system` / `status`、`rate_limit_event`、`input_json_delta`） | 不转，只留在原始输出里 |
 | 进程结束了，但没有 `result` | 停止请求引起的记为 stopped，否则记为 failed，error 写退出码和 stderr 的最后几行 |
 
-**Codex（App Server）的映射**〔M4b〕：
+**Codex（App Server）的映射**（依据 M4b 的 D4 样本 `docs/probes/m4b/codex-app-server-d4.jsonl`，M5 用它做测试数据）：
 
-- agent 消息的增量转 `text.delta`，完整的 agent 消息转 `text.done`；
-- 命令执行、文件改动、MCP 工具调用的开始和完成，转 `tool.start`、`tool.end`，文件改动另出 `file.change`；
-- 本轮用量转 `usage`；本轮结束时，最后一条 agent 消息转 `message.agent`，再出 `run.status`。
+| App Server | 转成 |
+| --- | --- |
+| thread/start、thread/resume 的返回 | 记下 `thread.id`、`model`；`run.status`（running） |
+| `item/agentMessage/delta`（`itemId`、`delta`） | `text.delta`，item 为 `itemId` |
+| `item/completed`，item 的 type 为 `agentMessage` | `text.done`，item 为 item 的 `id`。`phase` 为 commentary 的是过程中的说明，final_answer 的是最终回复，都照常显示 |
+| `item/started`，type 为 `commandExecution`、`fileChange` 或 `mcpToolCall` | `tool.start`，item 为 item 的 `id`；name 分别为 `commandExecution`、`fileChange`、`<MCP 服务器>.<工具>`；input 分别为 `{command, cwd}`、`{changes: [{path, kind}]}`、工具参数 |
+| `item/completed`，同上三种 | `tool.end`：ok 为 status 是 completed（命令还要求 `exitCode` 为 0）；output 为命令的 `exitCode` 和 `aggregatedOutput`、MCP 的结果或错误。fileChange 成功时，每个改动另出一条 `file.change`：kind 的 add、update、delete 分别对应 create、edit、delete，带 `move_path` 的改名记为旧路径 delete 加新路径 create |
+| `thread/tokenUsage/updated` | 不直接转，记下最后一次的 `tokenUsage.total`（见下面的用量） |
+| `turn/completed` | 有完整的 agent 消息时出 `message.agent`：取 phase 为 final_answer 的那条，没有时取最后一条；然后出 `usage` 和终态 `run.status`（结果归类见第 5.2 节；failed 的 error 取 turn 里的错误信息） |
+| 其他通知（`turn/started`、`turn/diff/updated`、`thread/status/changed`、`account/rateLimits/updated`、`mcpServer/startupStatus/updated` 等），以及 userMessage、reasoning 等 item | 不转，只留在 `raw.jsonl` |
+| 进程结束了，但没有 `turn/completed` | 停止请求引起的记为 stopped，否则记为 failed，error 写退出码和 stderr 的最后几行 |
 
-具体的通知名和字段由 M4b 补进这里。
+M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段以导出的协议为准。
 
 **用量**：
 
 - Claude：把 `result.model_usage_since_last_result` 中各模型的数据相加，`costUSD` 相加得到 `cost_usd`。这个字段包括上一次被停止的那一轮的用量。
-- Codex：用量按线程累计〔M4b 确认〕，本次用量 = 本次的累计值 − 上次记下的累计值。
+- Codex：`tokenUsage.total` 是整个线程的累计值；`last` 只是最后一次模型请求的，一轮会收到好几次（D4 一轮 4 次），续接时还会先重放历史累计值（D5）。所以本次用量 = 本轮最后一次的 `total` − 基线。基线是这个 agent 会话上次记下的 `total`（thread.json 的 `agents.<名字>.usage_base`），新开会话时为 0。收到过用量的 done 和 failed 运行出 `usage` 并更新基线；stopped 不出用量、不更新基线，它的用量算进下一次运行（与 Claude 相同）。
+  - 字段：`input_tokens` = inputTokens − cachedInputTokens（与 Claude 一样不含缓存读取），`cache_read_tokens` = cachedInputTokens，`cache_write_tokens` = cacheWriteInputTokens（为 0 时省略），`output_tokens` = outputTokens，`reasoning_tokens` = reasoningOutputTokens（是 output_tokens 的一部分）。ChatGPT 登录不给金额，没有 `cost_usd`；`models` 是线程返回的模型。
 
 ### 9.5 实时推送（SSE）
 
@@ -437,7 +459,7 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
   locks/<哈希>.lock                       # 第 7 节的写锁
   projects/<pid>/project.json             # {"id", "name", "path", "base", "accept", "created_at"}
   projects/<pid>/threads/<tid>/
-    thread.json                           # 第 9.3 节 Thread 的字段，另加 agents.<名字>.seen（事件游标）
+    thread.json                           # 第 9.3 节 Thread 的字段，另加 agents.<名字>.seen（事件游标）和 usage_base（只用于 Codex，第 9.4 节）
     thread.lock                           # 改 thread.json 时加锁
     events.jsonl                          # 第 9.4 节
     runs/<rid>/
@@ -447,11 +469,13 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
       stderr.log
       reply.md                            # 最终回复全文
       runner.pid                          # 运行期间存在，格式和用法与 M2 相同
+      child.json                          # CLI 子进程的进程组号和启动时间，格式和用法与 M3 相同
   tasks/...  worktrees/...                # 已有；会话的 worktree 是 worktrees/t-<tid>
 ```
 
 - JSON 文件都先写临时文件再 `os.replace`，与 `state.json` 相同。`thread.json` 由服务和 runner 共同修改，读改写时对 `thread.lock` 加锁。
 - 每个运行由一个后台 runner 进程执行，沿用 M3 的后台启动方式。服务只负责建运行、启动 runner、停止和读取文件。app 关闭后 runner 继续运行，事件照常写进文件。
+- runner 意外退出时（run.json 还是 queued 或 running，`runner.pid` 的锁已经释放），服务在下一次读到这个运行时把它记为 failed，补写终态 `run.status`，并按 `child.json` 清理残留的 CLI 进程（同 M3）。
 
 ## 10. 桌面客户端
 
@@ -464,7 +488,7 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 - **系统通知**：收到 `/api/stream` 的 `notify` 时，如果窗口不在前台，弹出 macOS 通知。
 - **界面**：
   - **左栏**：项目列表（「添加项目」用来选文件夹）→ 展开后是会话列表；每个会话旁有状态点：运行中、等你、空闲。
-  - **中间**：消息流，包括你、各个 agent、中控和任务卡片。agent 的输出实时流式显示；工具调用和改动的文件可以折叠。被拒绝的操作和工作目录之外的改动，标在对应的工具调用上。输入框支持 `@` 补全（列出 agent 和它的说明）和 `/task`。
+  - **中间**：消息流，包括你、各个 agent、中控和任务卡片。agent 的输出实时流式显示；工具调用和改动的文件可以折叠。被拒绝的操作和工作目录之外的改动，标在对应的工具调用上。输入框里打 `@` 时弹出 agent 列表（名字、显示名、CLI 和模型），选中才算调用（第 6.1 节）；也支持 `/task`。
   - **右侧（可折叠）**：当前会话的改动 diff、运行列表、费用。
 - **构建**（C1 实测：Electron 45、Vite 8、React 19、electron-builder 26、Node 24）：
   - `npm run dev` 用于开发。
@@ -484,11 +508,12 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 | 里程碑 | 内容 | 依赖 |
 | --- | --- | --- |
 | M2 人工介入与恢复 | 已完成 | — |
-| M3 后台运行与并行 | 草稿，待答复 | M2 |
+| M3 后台运行与并行 | 已完成（2026-12-10） | M2 |
 | M4 客户端实测与接口 | 已完成：Codex 实测，Claude 据此定稿第 5、9 节（本文 v0.3） | — |
-| **M4b Codex App Server 实测** | 用户决定对话里的 Codex 用 App Server 之后补测（`docs/tasks/m4b-codex-app-server.md`），结论补进第 5.2、9.4 节。只做实测，可以和 M3、M6 同时进行 | — |
-| **M5 本地服务** | 项目、会话、agent 配置、对话运行（续接、上下文共享、写锁、停止）、`sebland serve`、SSE | M3、M4b |
-| **M6 桌面客户端** | Electron + React：左栏、对话区、@ 补全、实时输出、任务卡片、通知。先用假服务对接第 9 节的契约，与 M5 并行（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
+| M4b Codex App Server 实测 | 已完成（2026-12-10）：结论已补进第 5.2、9.4 节（本文 v0.4） | — |
+| **M5 本地服务** | 分两张卡依次做。M5a：`sebland serve`、项目、会话、agent 配置、SSE、流水线任务的接口，以及 Claude 的对话运行（续接、上下文共享、写锁、停止）（`docs/tasks/m5a-serve.md`）。M5b：Codex 的对话运行（App Server），M5a 合入后起草 | M3、M4b |
+| M6 桌面客户端 | 第一版已完成（2026-12-10），接的是假服务（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
+| **M6b 桌面客户端跟进** | 从 @ 列表选择 agent、未完成的工具调用、继续中断的任务等（`docs/tasks/m6b-desktop-followup.md`）。只改 `desktop/`，可以和 M5a 同时做 | 第 9 节契约 |
 | **M7 中控** | provider 接口、托管循环、分派工具、确认卡片、花费上限。provider 由你选定后，先出一张实测卡 | M5、M6 |
 | 以后 | 手机接续、接入 Gemini 等第三个 CLI、独立 worktree 之外的更多隔离方式 | — |
 
@@ -498,7 +523,9 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 
 第一轮的 6 条建议已在 2026-12-09 由用户全部确认，写进了第 2 节。M4 之后新发现的问题：
 
-1. **Codex 个人设置里的插件和 MCP**：你的 Codex 设置里有 computer-use、浏览器类插件和 aws-mcp 等 MCP 服务器。对话里的 Codex agent 沿用这些设置，审批策略又是 never；如果这些工具在无人值守时可以直接调用，agent 就可能操作桌面、浏览器或 AWS。M4b 会确认它们是否可用（只看是否出现，不实际调用）。如果可用，建议给 agent 配置加一个可选的禁用清单，默认禁用 computer-use 和浏览器类插件。到时再请你决定。
+1. **Codex 个人设置里的插件和 MCP**（已决定）：M4b 确认它们在线程里都可见（D8），调用时是否还要审批没有实测。2026-12-10 用户决定全部沿用、不默认禁用，写进了第 2 节和第 5.2 节。
+
+目前没有其他待确认的问题。
 
 ## 附录：Obsidian 需求笔记
 

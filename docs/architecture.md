@@ -43,6 +43,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 中控 | 先留 provider 接口，具体模型由用户以后选定；选定前不启用，没有 @ 的消息发给上一个回复的 agent | 用户已确认（2026-12-09） |
 | agent 的个人设置 | 对话中的 agent 沿用本机 CLI 的个人设置（Claude 的设置、插件和 MCP；Codex 的 `config.toml`），agent 之间的差别只靠每次运行叠加的参数。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-09） |
 | Codex 的对话运行 | 对话中的 Codex agent 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-09） |
+| @ 调用 agent | 对话中从输入框弹出的 @ 列表里选中 agent 才算调用，直接打出来的 `@名字` 只是普通文字。详见 `docs/client.md` 第 6.1 节 | 用户已确认（2026-12-10） |
+| Codex agent 的插件和 MCP | 对话中的 Codex agent 沿用个人设置里的全部插件和 MCP，不默认禁用；单个 agent 可以用 `extra_args` 关掉。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-10） |
 | 中断后继续 | `run` 也接受「running 且锁空闲」（中断）的任务，从当前阶段继续 | 用户已确认（2026-12-09） |
 | stop | runner 写 `runner.pid`；stop 向 runner 发 SIGTERM，由持锁的 runner 自己清理并写 failed/stopped | 用户已确认（2026-12-09） |
 | 非终端的确认 | 需要输入 `y` 确认的操作（`retry --reset`）在非终端里直接拒绝，退出码 2 | 用户已确认（2026-12-09） |

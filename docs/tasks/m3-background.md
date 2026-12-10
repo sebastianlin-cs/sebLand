@@ -1,6 +1,6 @@
 # M3 后台运行与并行
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m3-background` · `/Users/xinjielin/.codex/worktrees/m3-background/sebLand`
 - **依据**：`docs/architecture.md` 第 3、5.1、6、7.5–7.8、8、9、13 节；`docs/client.md` 第 9.6 节（M5 的对话运行会复用本卡的后台启动）
@@ -52,20 +52,20 @@
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过，耗时少于 45 秒；测试结束后没有遗留的 runner 或假 CLI 进程
-- [ ] `run ID`（不加 `--fg`）在 3 秒内返回，任务随后在后台走到 review；`runner.log`、`runner.pid` 在运行期间存在，结束后 `runner.pid` 已删除
-- [ ] 留着旧的 `runner.pid`（上一个 runner 被 kill -9）时，`run ID` 照样等新的 runner 就绪才返回；新的 runner 启动失败时报告失败，不误报「已在后台运行」
-- [ ] 对正在运行的任务再执行 `run` 返回退出码 4，不会启动第二个 runner
-- [ ] 两个任务用 `timeout` 场景（睡 1–2 秒）同时运行：运行时间有重叠（用事件时间戳断言），各自有独立的 worktree、分支和产物，最终都到达 review
-- [ ] 两个任务同时运行时，对 A 执行 `stop`：A 进入 failed（`kind = "stopped"`），B 不受影响，照常到达 review
-- [ ] 对 runner 发 `kill -9` 后，`ls` 和 `show` 都显示「中断」（含 `--json`）；用 `run ID` 在后台继续后能到达 review；恢复前残留的假 CLI 进程已被终止（「待确认」第 3 条）
-- [ ] `child.json` 记录的启动时间与实际进程对不上时，恢复时不终止任何进程，只提示可能有残留
-- [ ] 启动后台任务后，模拟终端断开（结束启动它的进程，或对其进程组发 `SIGHUP`），runner 继续运行并完成
-- [ ] `logs ID` 输出当前运行的内容（verify 阶段输出 `verify.log`）；`logs -f` 在阶段切换时跟到新文件，runner 结束后自动退出
-- [ ] `answer`、`approve`、`retry` 不加 `--no-run` 时在后台继续，命令在 runner 就绪后返回
-- [ ] `sebland --help` 中看不到 `_runner`
-- [ ] `git diff main...HEAD -- tests/test_m1_integration.py tests/test_m2_commands.py` 只有「负责文件」里说的两处修改
-- [ ] 已获同意的「待确认」项写进 `docs/architecture.md`；README 只写实际验证过的命令
+- [x] `uv run pytest` 全部通过，耗时少于 45 秒；测试结束后没有遗留的 runner 或假 CLI 进程
+- [x] `run ID`（不加 `--fg`）在 3 秒内返回，任务随后在后台走到 review；`runner.log`、`runner.pid` 在运行期间存在，结束后 `runner.pid` 已删除
+- [x] 留着旧的 `runner.pid`（上一个 runner 被 kill -9）时，`run ID` 照样等新的 runner 就绪才返回；新的 runner 启动失败时报告失败，不误报「已在后台运行」
+- [x] 对正在运行的任务再执行 `run` 返回退出码 4，不会启动第二个 runner
+- [x] 两个任务用 `timeout` 场景（睡 1–2 秒）同时运行：运行时间有重叠（用事件时间戳断言），各自有独立的 worktree、分支和产物，最终都到达 review
+- [x] 两个任务同时运行时，对 A 执行 `stop`：A 进入 failed（`kind = "stopped"`），B 不受影响，照常到达 review
+- [x] 对 runner 发 `kill -9` 后，`ls` 和 `show` 都显示「中断」（含 `--json`）；用 `run ID` 在后台继续后能到达 review；恢复前残留的假 CLI 进程已被终止（「待确认」第 3 条）
+- [x] `child.json` 记录的启动时间与实际进程对不上时，恢复时不终止任何进程，只提示可能有残留
+- [x] 启动后台任务后，模拟终端断开（结束启动它的进程，或对其进程组发 `SIGHUP`），runner 继续运行并完成
+- [x] `logs ID` 输出当前运行的内容（verify 阶段输出 `verify.log`）；`logs -f` 在阶段切换时跟到新文件，runner 结束后自动退出
+- [x] `answer`、`approve`、`retry` 不加 `--no-run` 时在后台继续，命令在 runner 就绪后返回
+- [x] `sebland --help` 中看不到 `_runner`
+- [x] `git diff main...HEAD -- tests/test_m1_integration.py tests/test_m2_commands.py` 只有「负责文件」里说的两处修改
+- [x] 已获同意的「待确认」项写进 `docs/architecture.md`；README 只写实际验证过的命令
 - [ ] 人工核对：在本机终端启动一个任务后关掉终端窗口，重新打开后用 `ls` 和 `logs` 能看到它仍在运行或已经完成
 
 ## 待确认
@@ -85,6 +85,24 @@
    - **答复**（2026-12-09，Claude 定稿）：M3 不改这部分。改成后台运行后，命令启动 runner 就返回，只有前台（`--fg`）还用到 130、143；第 7.8 节也写明了方式由实现决定、不写进 `state.json`。M2 的做法已有测试覆盖（`test_m2_process.py` 检查 143，`test_m1_integration.py` 检查 130），M3 保证它们照常通过即可。
 
 （2026-12-09 Claude 对照合入 main 的 M2 代码复核了本卡：补充了 runner 就绪的判断、`_runner` 拿锁重试、answer 等命令后台继续的顺序、verify 阶段的 `logs`、允许修改的两处旧测试；第 3 条改为把进程组号记在单独的 `child.json` 里，并加了进程号被重用时的检查。）
+
+### Claude 审核 `codex/m3-background`（2026-12-10，审核时 HEAD 为 `8b10cf7`）
+
+`codex/m3-background` 从 `657cb09` 开始，用一个提交 `8b10cf7` 完成。审核时在 worktree 里运行 `uv run pytest -q`：171 项全部通过，耗时 41.3 秒，结束后没有遗留的 runner 或假 CLI 进程；合入后在 main 上复跑，171 项通过，42.1 秒。15 条验收逐条对过：前 14 条都有测试覆盖，两个旧测试文件只有卡上允许的两处修改，`sebland --help` 里看不到 `_runner`，`caffeinate -i` 会原样传回退出码（审核时用 `caffeinate -i sh -c 'exit 4'` 核对过）；最后一条人工核对留给用户。
+
+后台就绪的判断比卡上写的更严：除了 `runner.pid` 有效，还要求 runner 的进程组号等于刚启动的进程，旧 runner 留下的文件不会被误认。恢复时按 `child.json` 核对组长的启动时间，对不上只提示，符合「待确认」第 3 条的答复。
+
+**必须改**：无。
+
+**建议**（不阻塞合入，以后有相关的卡时顺手做）：
+
+1. **残留进程的提示只写进了 `runner.log`**（验收第 8 条；架构第 7.7 节）：后台模式下，`_recover_child()` 的「可能有残留进程（进程组 N）」写在 stderr，也就是 `runner.log` 里，`run` 的输出和 `show` 都看不到。建议同时记一条任务事件，或者 `run` 返回前把 `runner.log` 里新增的警告打印出来。
+2. **清理残留进程时 `run` 会报超时**（验收第 3 条）：恢复时终止残留的进程组最多要等 10 秒，`run` 只等 3 秒，于是返回「等待后台 runner 就绪超时」、退出 1，而 runner 其实还在继续（交接里也写了）。建议这种情况换一句提示，说明正在清理上次的残留进程、runner 随后会启动。
+3. **测试耗时接近上限**（验收第 1 条）：全套 41–42 秒，上限 45 秒。M5 会加不少起进程的测试，M5a 卡把上限放宽到 75 秒，并要求新测试尽量不用真实的等待。
+
+**人工核对**（验收最后一条，留给用户）：在 Terminal 里对一个任务执行 `sebland run ID`，关掉这个窗口，再开一个窗口用 `sebland ls`、`sebland logs ID` 确认它仍在运行或已经完成。Codex 用伪终端模拟过，真实的窗口还没试。
+
+**结论**：通过。用户 2026-12-10 决定合入，Claude 已把 main 快进到 `8b10cf7`，没有推送。
 
 ## 交接
 
