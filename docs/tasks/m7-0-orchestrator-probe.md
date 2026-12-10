@@ -1,6 +1,6 @@
 # M7-0 中控实测（DeepSeek）
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m7-0-orchestrator-probe` · `/Users/xinjielin/.codex/worktrees/m7-0-orchestrator-probe/sebLand`
 - **依据**：`docs/client.md` v0.7，以第 8 节（中控）为准；另见第 2 节（已定决定）、第 6.1、6.3 节（消息分配、上下文）、第 7 节（提交与合并）、第 9.3 节（接口）。`docs/architecture.md` 第 14 节（安全边界）。写法参照 M4b 卡：只实测，结论写进交接
@@ -107,14 +107,67 @@ Claude 据此做的设计（第 8 节），已写进 `docs/client.md` v0.7：
 7. key 先读环境变量，没有时读钥匙串里的 `sebland-deepseek`。原因是桌面 app 从登录 shell 只取 `PATH` 和 `SEBLAND_HOME`（`desktop/electron/backend.ts`），从访达打开时，读不到你在 shell 里设的 key。
    - **答复**（2026-12-10）：用户定稿本卡时同意。
 
-（执行中有新问题写在这里）
+8. **合并运行的目录和结果依据**。G2 的跨目录合并可用，但不会拿项目目录的写锁，也不会出现在源 worktree 的改动统计里。第 7 节需确认是否把合并固定转到项目目录运行，以及界面是否记录目标分支与合并前后 HEAD。
+9. **中控的状态与回放**。本机 DeepSeek 行为和工具文档有出入。第 8 节需明确思考历史的保留方式、依赖可信工具和运行事件判定结果，以及需求不完整时通过 `ask_user` 进入等待。
 
 ## 交接
 
-<!-- 完成时由 Codex 填写 -->
+- **分支与工作区**：`codex/m7-0-orchestrator-probe`，`/Users/xinjielin/.codex/worktrees/m7-0-orchestrator-probe/sebLand`，基于 main 的 `a11c10a`。实测与交接见本分支提交。
+- **改动**：[复现说明](../probes/m7/README.md)、标准库探针、原始 SSE、完整中控试演和逐调用用量记录。第 7、8 节的设计调整交给 Claude 定稿。
 
-- **分支与提交**：
-- **改动**：
-- **验证**：<!-- 实际运行过的命令和结果；没运行的写明原因 -->
-- **实测结论**：
-- **未完成 / 下一步**：
+### DeepSeek 实测 E1–E8
+
+北京时间 2026-12-11 05:52:58–05:54:11 初测全部项目，05:54:36–05:55:27 复测 E5 和 E8，均为谷时。使用 Python 3.12 的 `urllib.request`、默认 TLS 证书校验和官方 Chat Completions。所有成功的 completion 与 SSE 流均返回 `deepseek-v4-pro`。逐调用的参数标签、完整 `usage`、北京时间、耗时、HTTP 状态与费用见 [calls.jsonl](../probes/m7/calls.jsonl)，请求的合成数据和参数见 [脚本](../probes/m7/deepseek_probe.py)。
+
+| 编号 | 方法和观察 | 对第 8 节的影响 |
+| --- | --- | --- |
+| E1 | 本 Codex 会话通过 macOS 钥匙串读取凭据并成功连网。有效凭据 `GET /models` 返回 `deepseek-flash` 和 `deepseek-v4-pro`，Pro 的 `context_window=1048576`、`max_output_tokens=393216`。`GET /user/balance` 首尾均返回 `is_available=true`，`balance_infos[]` 包含 USD/CNY 的 `currency`、`total_balance`、`granted_balance`、`topped_up_balance`。故意用无效凭据列模型返回 401，`error` 含 `type=code=authentication_error`、`param=null`，`message` 含认证失败文字、遮盖的凭据后缀及请求 ID。 | 现有环境变量优先、钥匙串回退的设计可行。错误横幅可保留类别和请求 ID，凭据后缀应遮盖。容量来自模型元数据，适配器仍需配置更低的单轮生成上限。 |
+| E2 | 连续三次非流式发送 `model`、`messages=[system,user]`、`max_tokens=512`、`thinking.type=disabled`，耗时 1.147、1.485、1.157 秒。响应字段为 `id/object/created/model/choices/usage/system_fingerprint`。每次 `choices[0]` 返回 `index/message/logprobs/finish_reason`，`message` 含 `role=assistant` 和 `content`，结束原因 `stop`。每次输入 25、输出 4、合计 29，缓存命中 0、未命中 25。 | `usage` 包括 `prompt_tokens`、`completion_tokens`、`total_tokens`、`prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens`、`prompt_cache_miss_tokens`。其他调用观察到可选的 `completion_tokens_details.reasoning_tokens` 和 `safety_tokens`。保留可选字段，费用按缓存分项和总输出计。 |
+| E3 | 不传开关时，`choices[0].message.reasoning_content` 有值（同一短提示的默认 104 输入 / 40 输出 / 35 推理，0.943 秒）。`thinking.type=disabled` 或 `reasoning_effort=none` 均关闭（25/4/0，1.082 或 1.270 秒）；显式启用且 `reasoning_effort=low` 为 25/20/15，1.595 秒。无工具的次轮分别省略和回传思考，均 200、输入均 43 token，输出分别 55 和 122，耗时 1.477 和 1.857 秒。 | 简单提示已观察到额外的思考用量，少量请求的时延有波动。无工具时无需保存思考用于回传。有工具的回放见 E4。 |
+| E4 | 按第 8.2 节定义 `list_agents`、`delegate`、`run_status`、`ask_user`，未测 `start_task`。启用 low 和关闭思考两组中，`auto`、`required`、指定 `delegate` 均返回 HTTP 200 及真正的 `tool_calls`。两组 `none` 均无真实工具调用，却会用普通文本声称已调用。思考开启后按 `role=tool`、`tool_call_id`、JSON 字符串 `content` 回传排队结果，模型确认了 `run-17`。省略前一轮推理也返回 200，后续改为调用 `run_status`。前一轮有工具定义但未调用工具时，保留或省略思考都返回 200。单次响应也观察到两个不同 ID 的 `run_status`。10 次指定函数调用的参数均是合法 JSON（10/10），也符合本探针的 schema（10/10）。 | 官方文档称思考模式的 `required`、指定函数，以及省略历史思考会返回 400，本次未复现。常规流程使用 `auto` 并保留完整 assistant 工具帧和推理字段，逐个按 ID 回填。宿主验证参数、访问和状态，实际执行以结构化事件为依据。 |
+| E5 | 文本和指定 `delegate` 以 `stream:true, stream_options.include_usage:true` 调用。原始行是 `data: <JSON>` 和事件空行。文本分 4 片，工具首段带 ID、类型和函数名，后续共 41 个非空参数片，按工具索引拼接。用量随第 6/44 个 JSON 帧及非空 `finish_reason` 返回，均有一项 `choices`，随后是 `data: [DONE]`。两批实测无心跳。官方文档记载等待时可发 `: keep-alive` 注释。用实际 SSE 开头在本机 HTTP chunk 中途断开，客户端收到 `IncompleteRead`，无用量或 `[DONE]`。 | 处理注释和空行，累积文本、思考与每个工具的参数。识别同帧用量和结束原因，只有完整结束的工具调用才进入执行。需要单独记录中断和未知用量。 |
+| E6 | 在完全相同的合成 system + user 上连续请求两次，间隔 4 秒。每次输入 3072、输出 4 token。缓存命中从 0 增至 2944，耗时从 1.430 降到 0.727 秒，估费从 $0.002035440 降到 $0.000157168，少 $0.001878272（约 92.3%）。 | 保持系统提示、工具定义和已有历史的稳定顺序。缓存命中按返回的实际用量计。 |
+| E7 | 不存在的模型返回 400，错误类别 `invalid_request_error`，`message` 列出支持的模型。把 `messages` 传成对象得到 422、同类错误，详情说明期望序列。客户端设 1 毫秒超时得到 `TimeoutError`（实测约 7 毫秒，未收到 HTTP 状态或用量）。 | 参数、认证、余额错误要修正后再试。官方建议 429 降低请求速率，500/503 等待后重试，均未主动触发。可从可配置的 45 秒每次 I/O 超时和 120 秒每轮总时限试起。429/5xx 可尊重 `Retry-After`（如有），否则采用 1、2、4 秒带抖动的有限退避。超时或流断开的请求可能已计费，重试前保留不确定用量并防止重复分派。 |
+
+官方文档对照。[模型与价格](https://api-docs.deepseek.com/quick_start/pricing/) · [Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [工具调用](https://api-docs.deepseek.com/guides/tool_calls/) · [思考模式](https://api-docs.deepseek.com/guides/thinking_mode/) · [前缀缓存](https://api-docs.deepseek.com/guides/kv_cache/) · [心跳](https://api-docs.deepseek.com/quick_start/rate_limit/) · [错误码](https://api-docs.deepseek.com/quick_start/error_codes/)
+
+#### E8 三步分派与用户决定
+
+初测保留用户原话，未补具体实现目标，输出上限 512。第 1、2 次均先调用 `list_agents` 再用普通文本追问功能，未调用 `ask_user`。第 3 次用满 512 个推理 token，返回空答复。三次均未分派。
+
+复测保持用户消息原样，在系统提示补入「合成计数器空输入返回 0」，输出上限提到 1024，使用思考 low、`tool_choice=auto`。两轮业务无歧义，第 3 次在模拟实现回复中加入 main/preview 选择。宿主模拟两次写运行的独立审批，`delegate` 当轮返回排队 ID，再用独立 `run.finished` 消息交付模拟结果。三次最终都按 Claude 只读设计 → Codex 可写实现 → Claude 可写验收及合并的顺序进行，`attach` 分别选中原始任务卡和实现回复，后者附有文件列表。未启动真实 CLI。
+
+| 批次、编号 | 调用轮数 | 输入 / 输出 token | 费用 USD | 耗时 | 差异 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 初测 1 | 2 | 2197 / 427 | 0.001560504 | 4.855 秒 | 文本追问 |
+| 初测 2 | 2 | 2206 / 620 | 0.001458600 | 5.416 秒 | 文本追问 |
+| 初测 3 | 1 | 888 / 512 | 0.001109856 | 4.334 秒 | 空答复 |
+| 复测 1 | 8 | 12462 / 990 | 0.003407008 | 14.198 秒 | 三步完成 |
+| 复测 2 | 8 | 13818 / 1295 | 0.003435916 | 16.372 秒 | 一次 `attach` 违反试演规则，被宿主拒绝，纠正后完成 |
+| 复测 3 | 9 | 15447 / 1245 | 0.003350424 | 16.039 秒 | 调用 `ask_user` 后收到模拟的 main 选项，再启动验收 |
+
+第 8 节可据此用状态机约束先后顺序、确认写访问、校验附件引用与来源、保存原文转发并等待运行完成。需求不全时，普通文本追问与 `ask_user` 的等待语义需要明确。第 3 次复测的 [完整请求与响应记录](../probes/m7/e8-rehearsal.json) 含每轮请求与响应、模拟审批以及宿主实际送出的原文。
+
+#### 用量与费用
+
+官方 Pro 峰时为北京时间工作日 09:00–12:00、14:00–18:00，中国法定节假日除外。按缓存命中输入 / 未命中输入 / 输出每百万 token 计，峰价分别为 $0.044 / $1.32 / $3.96，谷价为 $0.022 / $0.66 / $1.98。推理 token 已计入输出。两批共发起 78 次调用，69 次返回用量。已报告输入 64,958（命中 54,272、未命中 10,686），输出 7,757（推理 2,616），总共 72,715 token。已知估费 $0.023605604。另有一次客户端超时无用量，按峰价保留 $0.00304128。所有调用按峰价加上该预留的上限为 $0.050252488，低于 $2。每批开始和结束均查询可用余额，账本不记账户余额数值。[模型与价格](https://api-docs.deepseek.com/quick_start/pricing/)
+
+### Git 实测 G1–G4
+
+2026-12-11 北京时间 05:51:09–05:52:25，05:54:53–05:55:07 复测 G2 权限规则。通过临时 `SEBLAND_HOME` 启动 `uv run --locked sebland serve`，按第 9.3 节创建 agent、项目和会话，发送独立的 Git 命令。证据来自 Run 和会话事件、`GET /diff`、Git 状态和必要的 CLI 会话记录。使用 Git 2.50.1（Apple Git）、Claude Code 2.1.341（`claude-opus-5-5`）和 Codex CLI 0.176.0-alpha.10（`gpt-6.2-sol`）。以下路径和分支用 `<project>`、`<source>` 代替一次性夹具的实际值。
+
+| 编号 | 方法和观察 | 对第 7 节的影响 |
+| --- | --- | --- |
+| G1 | 项目目录模式，可写 Claude（`acceptEdits`）。允许 `Bash(git add:*)`、`Bash(git commit:*)`，分别运行 `git add -- probe.txt` 和 `git commit -m 'M7 G1 verified commit'`。两次 `tool.end.ok=true`，HEAD 前进。逐个删掉一条规则重测，对应命令要求批准，`tool.end.ok=false`，各有一项 `Run.denials`，Git 无对应变动。 | 这两个规则在本机设置下分别必要且合起来足以完成单独的 Bash 暂存和提交。本轮预先脏的文件消失于工作区快照，`changed_files=[probe.txt]`，无 `file.change`。实测 `/diff` 从 M（+1/-1）变为空。按桌面 `Inspector.tsx` 的渲染条件会显示「没有待提交的改动。」本次通过 API 和源码核对文案。 |
+| G2 | 同名 Claude 改用独立 worktree。源目录 `git switch main` 退出 128，Git 报 main 已在项目目录签出。源目录直接 `git merge --ff-only <source>` 报已最新，main 无变化。带项目路径的 `Bash(git -C <project> merge:*)` 允许 `git -C <project> merge --ff-only <source>`。项目干净时可快进。权限对照中仅给普通 `Bash(git merge:*)` 会被拒，只有带项目绝对路径的规则也可完成快进。同文件有未提交改动时 Git 退出 1，HEAD 和脏文件保留。只脏了无关文件时快进成功并保留其改动。 | 跨目录合并时，源会话 `changed_files=[]`，无 `file.change`。现有写锁按该运行工作目录加锁，无法覆盖被 `git -C` 修改的项目目录。应核对目标分支和合并前后 HEAD，并决定是否把合并安排为项目目录的独立写运行。 |
+| G3 | 默认可写 Codex，App Server 协议确认 `workspaceWrite`、`approvalPolicy=never`。项目目录和独立 worktree 分别尝试 `git add -- probe.txt`、`git commit -m '…'`，四次均退出 128。实际 CLI 会话记录指向 `.git/index.lock` 或项目 `.git/worktrees/t-…/index.lock`，均为 `Operation not permitted`。 | 当前版本仍不能按现有沙箱配置提交。两次 Run 都记为 `done`，`denials=[]`，Git 命令无映射的 `tool.start/end`。独立 worktree 的编辑本身有 `file.change`、`changed_files=[probe.txt]`，改动未暂存。需以 Git 结果判定提交成败。 |
+| G4 | 只读 Claude 用 `plan`。临时 agent 配置中给出 G1 的规则，启动参数按现行逻辑省略它们。默认配置和另一次 `extra_args=["--tools","Bash"]` 对照均要求执行暂存、提交。模型都在调用 Git 前拒绝，原有索引和 HEAD 保持，Run 为 `done`，`denials=[]`，拒绝出现在最终回复。默认配置另有一次成功的计划文件写入，发出 `file.change` 和 `notice`（`outside=true`）。该次新增的合成计划已移入临时证据目录。 | 「只读」的提交拒绝在本轮由 Claude 的 plan 行为实现，未观察到 Git 命令触发 CLI 权限拒绝。第 7 节需要区分仓库只读和 CLI 自己的计划文件写入。 |
+
+全局配置开始、结束的 SHA-1 一致。Claude `2c638ce6ec47b3d5f6c5f07f831228a4ff6a8c8e`，Codex `a7c1baa567b82b5dacd1cf8f68a0ec5beea3ad35`。serve 正常退出，清点了本次 runner 标记与进程。真实 CLI 的正常会话历史保留，临时夹具提交只存在于一次性仓库。
+
+### 验证和交接事项
+
+- 执行了完整的 E1–E8、E5/E8 复测及 G1–G4 实测。使用同一标准库解析器回放已提交的两个 SSE 样本，复查参数拼接、末帧用量和本地断连，并逐轮核对 E8 工具 ID、附件原文和两次写入确认。78 条调用记录的费用已独立复算。
+- 两条验收用 `grep` 均无输出。五份数据或提示样本各少于 300 行。检查 staged diff 时对原始 SSE 保留了 `[DONE]` 后的事件分隔空行。分支相对 main 的变更只涉及本卡与 `docs/probes/m7/`。
+- 本轮结束时核对三轮 serve 均以 0 退出，两份全局配置的 SHA-1 一致，并核对无本轮遗留的 serve、runner、CLI 或测试进程。
+- Claude 可据第 7、8 节的实测结论定稿并拆实现卡。桌面 diff 文案由实测 HTTP 响应和渲染代码核对，未启动桌面窗口。只读 Claude 的 CLI 权限层拒绝仍未观测到，现有实测记录的是 plan 阶段先行拒绝。
