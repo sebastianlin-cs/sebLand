@@ -14,13 +14,15 @@ import traceback
 from collections.abc import Iterator
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import chain
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from sebland import taskops
 from sebland.chat import git, runner
 from sebland.chat.service import LocalService
-from sebland.chat.store import ACTIVE, Problem, event_size, events, read_json
+from sebland.chat.store import Problem, read_json
+from sebland.chat.watch import ThreadWatch
 from sebland.paths import Paths
 
 ERROR_CODES = {
@@ -79,67 +81,80 @@ class Server(ThreadingHTTPServer):
 
     def thread_stream(self, thread: Path, initial: dict) -> Iterator[bytes]:
         cursor = int(initial["next"])
-        previous = self.local.task_summaries(thread)
+        watch = ThreadWatch(thread, self.local.paths)
+        # Events appended during replay setup still belong in the live stream.
+        pending = [event for event in watch.new_events() if int(event["cursor"]) > cursor]
+        previous = watch.task_summaries()
         for event in initial["events"]:
             yield _frame(event["type"], event, event["cursor"])
         for ping in self.tick():
             if not (thread / "thread.json").is_file():
                 break
-            if event_size(thread) > cursor:
-                for event in events(thread, cursor):
-                    cursor = int(event["cursor"])
-                    yield _frame(event["type"], event, event["cursor"])
-            # Reading a run also repairs abandoned runners and appends their terminal event.
-            self.local.active(thread)
-            current = self.local.task_summaries(thread)
+            for event in chain(pending, watch.new_events()):
+                event_cursor = int(event["cursor"])
+                if event_cursor <= cursor:
+                    continue
+                cursor = event_cursor
+                yield _frame(event["type"], event, event["cursor"])
+            pending.clear()
+            watch.check_runs()
+            current = watch.task_summaries()
             for task, summary in current.items():
                 if summary != previous.get(task):
-                    yield _frame("task.update", taskops.detail(self.local.task_path(task)))
+                    detail = taskops.detail(self.local.task_path(task))
+                    current[task] = {key: detail[key] for key in summary}
+                    if current[task] != previous.get(task):
+                        yield _frame("task.update", detail)
             previous = current
             if ping:
                 yield b": ping\n\n"
 
-    def _stream_state(self) -> tuple[dict, dict, dict]:
-        threads, runs, tasks = {}, {}, {}
+    def _stream_state(self, watches: dict[Path, ThreadWatch], *, notify: bool) -> tuple[dict, list[tuple[str, dict]], dict]:
+        threads, completed, tasks = {}, [], {}
+        seen = set()
         for path in self.local.store.threads():
+            if path not in watches:
+                watches[path] = ThreadWatch(path, self.local.paths)
+            watch = watches[path]
             try:
-                info = read_json(path / "thread.json")
-                thread_runs = [runner.read_run(p) for p in self.local.store.runs(path)]
-                thread_tasks = self.local.task_summaries(path)
+                running, finished_runs = watch.poll_runs(notify=notify)
+                thread_tasks = watch.task_summaries()
             except FileNotFoundError:
-                if not (path / "thread.json").exists():
+                if not (path / "thread.json").is_file():
                     continue
                 raise
+            seen.add(path)
             status = "idle"
-            if any(run["status"] in ACTIVE for run in thread_runs):
+            if running:
                 status = "running"
             elif any(task["status"] == "waiting_user" for task in thread_tasks.values()):
                 status = "waiting"
-            threads[info["id"]] = {"thread": info["id"], "project": info["project"], "status": status}
-            runs.update((run["id"], run) for run in thread_runs)
-            tasks.update(((info["id"], tid), task) for tid, task in thread_tasks.items())
-        return threads, runs, tasks
+            threads[path.name] = {"thread": path.name, "project": path.parent.parent.name, "status": status}
+            completed.extend((path.name, run) for run in finished_runs)
+            tasks.update(((path.name, tid), task) for tid, task in thread_tasks.items())
+        for path in watches.keys() - seen:
+            del watches[path]
+        return threads, completed, tasks
 
     def global_stream(self) -> Iterator[bytes]:
-        threads, runs, tasks = self._stream_state()
+        watches: dict[Path, ThreadWatch] = {}
+        threads, _, tasks = self._stream_state(watches, notify=False)
         for value in threads.values():
             yield _frame("thread.status", value)
         for ping in self.tick():
-            next_threads, next_runs, next_tasks = self._stream_state()
+            next_threads, completed, next_tasks = self._stream_state(watches, notify=True)
             for thread, value in next_threads.items():
                 if value != threads.get(thread):
                     yield _frame("thread.status", value)
-            for rid, run in next_runs.items():
-                old = runs.get(rid)
-                if run["status"] not in ACTIVE and (old is None or old["status"] in ACTIVE):
-                    result = {"done": "运行完成", "failed": "运行失败", "stopped": "运行已停止"}[run["status"]]
-                    yield _frame("notify", {"thread": run["thread"], "title": f"@{run['agent']} {result}",
-                                            "body": run["error"] or result})
+            for thread, run in completed:
+                result = {"done": "运行完成", "failed": "运行失败", "stopped": "运行已停止"}[run["status"]]
+                yield _frame("notify", {"thread": thread, "title": f"@{run['agent']} {result}",
+                                        "body": run["error"] or result})
             for key, task in next_tasks.items():
                 old = tasks.get(key)
                 if task["status"] == "waiting_user" and (old is None or old["status"] != "waiting_user"):
                     yield _frame("notify", {"thread": key[0], "title": task["title"], "body": "任务在等你"})
-            threads, runs, tasks = next_threads, next_runs, next_tasks
+            threads, tasks = next_threads, next_tasks
             if ping:
                 yield b": ping\n\n"
 
