@@ -1,6 +1,6 @@
 # M2 人工介入与恢复
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m2` · `/Users/xinjielin/.codex/worktrees/m2/sebLand`
 - **依据**：`docs/architecture.md` 第 2、5.1、5.5、6、7.5–7.8（含「M2 新增接口」）、8、9、13 节
@@ -67,6 +67,27 @@
 ## 待确认
 
 <!-- 设计问题已由用户在 2026-12-09 授权 Claude 按建议定稿，写入技术方案第 2 节。执行中有新问题写在这里。 -->
+
+### Claude 审核 `codex/m2`（2026-12-09，审核时 HEAD 为 `937dff2`）
+
+`codex/m2` 从 `c456fb0` 开始，用一个提交 `937dff2` 完成。审核时在 worktree 里实际运行了两次 `uv run pytest -q`：158 项全部通过，耗时 31.8 秒和 32.3 秒，结束后没有遗留进程。18 条验收逐条对过：除第 1 条的耗时略超（见建议 3）以外都满足，行为类的验收都有对应的测试。第 7.8 节「M2 新增接口」的签名一致，没有改动「不要动」里的内容。`gitops.py` 把 worktree 检查抽成了 `_require_task_worktree()`，行为不变，可以接受。
+
+整体质量好。stop 比设计更稳：`runner.pid` 用文件锁确认属于仍在运行的 runner，不会向被复用的 PID 发信号。
+
+**必须改**（合入 main 之前）
+
+1. **补发 SIGTERM 不能改变验收结果**（第 7.4 节：`verify.exit_code` 是验收看的核心指标；第 7.7 节「验收命令的残留进程」）：`proc.signal_residual_processes()` 的第一次 `os.killpg(..., SIGTERM)` 只处理了 `ProcessLookupError`。macOS 上，进程组里只剩僵尸进程时 `killpg` 返回 EPERM（函数里的注释也提到了）。这时 `PermissionError` 会从 `run_verify()` 抛到 runner，被 `except OSError` 记成 verify 阶段失败（`kind = exit`），验收命令原本的退出码就丢了。
+   - 审核时在本机复现了：验收命令里的后台进程先派生一个子进程，再用 `setsid` 离开进程组，子进程退出后成了留在组里的僵尸。命令以 `exit 7` 结束，`run_verify()` 却抛出了 `PermissionError`。
+   - 第 7.7 节原来只写了 `ProcessLookupError`，是方案的遗漏，已经补上。
+   - 修改：第一次 `killpg` 也忽略 `PermissionError`。补一条测试：monkeypatch `os.killpg`，让第一次调用抛出 `PermissionError`，断言 `run_verify()` 仍然返回命令原本的退出码。
+
+**建议**（不阻塞合入）
+
+1. **前台退出码挂在 `State` 的动态属性上**：runner 给 `State` 加了 `_foreground_exit_code`，cli 用 `getattr` 读取；这个属性不存盘，也不在类型定义里。第 7.8 节只说「按停止原因」返回 130 或 143，没写原因从哪里来，是方案没写清楚。M2 先这样，不用改；Claude 定稿 M3 时一起定（已记在 M3 卡「待确认」第 4 条）。
+2. **M1 的 `terminate_process_group()` 有同样的问题**：第一次 `killpg` 遇到 EPERM 也会抛出（例如 leader 恰好在超时那一刻退出、成了僵尸），超时或停止就会被记成 `exit`。可以和必须改第 1 条一起修，`proc.py` 多改的这一处算在本卡范围内。
+3. **测试耗时**：审核时全套约 32 秒，略超「少于 30 秒」（Codex 测得 29.07 秒）。建议 M2 不因此返工；M3 卡的上限已放宽到 45 秒。
+
+**下一步**：Codex 先把最新的 main 合并进 `codex/m2`，按「必须改」修改并补测试，更新交接（改了什么、怎么验证的），状态保持「待验收」。Claude 复验通过后，由用户决定合入 main。
 
 ## 交接
 

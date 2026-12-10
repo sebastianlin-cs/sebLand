@@ -1,8 +1,8 @@
-# M4 手机接续
+# （延后）手机接续
 
-- **状态**：草稿（用户确认「派活」和「待确认」后改为「待开始」）
+- **状态**：延后。2026-12-09 用户决定先做本机的桌面客户端（`docs/client.md`）。本卡原为 M4；到时大概率改为让手机打开本地服务的网页、而不是 SSH，届时重写本卡
 - **负责 agent**：Codex（文档与窄屏检查）；系统设置和手机端操作由用户本人完成
-- **分支 / worktree**：`codex/m4-phone` · `/Users/xinjielin/.codex/worktrees/m4-phone/sebLand`
+- **分支 / worktree**：`codex/phone` · `/Users/xinjielin/.codex/worktrees/phone/sebLand`（重新启用时确定编号）
 - **依据**：`docs/architecture.md` 第 8、9（输出约定）、13、14 节，第 15 节第 3 条
 - **前置**：M3 已验收并合入 main（断开 SSH 后任务要能在后台继续）；本卡「待确认」第 1、2 条已有答复
 
