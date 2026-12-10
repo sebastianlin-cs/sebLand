@@ -3,7 +3,7 @@
 import os
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -11,6 +11,11 @@ from typing import Protocol
 from sebland.config import Config
 from sebland.proc import terminate_process_group
 from sebland.schema import StageResult as StageResult
+
+AGENT_ENV_ALLOWLIST: tuple[str, ...] = (
+    "HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "TERM",
+    "CODEX_HOME", "CLAUDE_CONFIG_DIR",
+)
 
 
 @dataclass(frozen=True)
@@ -35,30 +40,28 @@ class Adapter(Protocol):
     def run(self, *, cwd: Path, prompt: str, run_dir: Path, config: Config) -> StageResult: ...
 
 
-def _agent_environment() -> dict[str, str]:
-    session_keys = {
-        "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
-        "CODEX_CI", "CODEX_SESSION_ID", "CODEX_SHELL", "CODEX_THREAD_ID",
-        "CODEX_PERMISSION_PROFILE", "CODEX_VERSION",
-    }
-    session_prefixes = (
-        "CODEX_APP_", "CODEX_INTERNAL_", "CODEX_TOOL_", "CODEX_SAGE_", "CODEX_TASK_WORKSPACE_",
-    )
+def build_agent_env(
+    passthrough: Sequence[str], *, source: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    if source is None:
+        source = os.environ
+    allowed = set(AGENT_ENV_ALLOWLIST).union(passthrough)
     return {
-        key: value for key, value in os.environ.items()
-        if key not in session_keys and not key.startswith(session_prefixes)
+        key: value for key, value in source.items()
+        if key in allowed or key.startswith(("LC_", "SEBLAND_FAKE_"))
     }
 
 
 def run_cli(
-    argv: Sequence[str], *, cwd: Path, stdin_text: str, run_dir: Path, timeout_s: float
+    argv: Sequence[str], *, cwd: Path, stdin_text: str, run_dir: Path, timeout_s: float,
+    env: Mapping[str, str],
 ) -> CLIResult:
     stdout_path, stderr_path = run_dir / "stdout.log", run_dir / "stderr.log"
     started = time.monotonic()
     with stdout_path.open("wb") as stdout, stderr_path.open("wb") as stderr:
         try:
             process = subprocess.Popen(
-                argv, cwd=cwd, env=_agent_environment(), stdin=subprocess.PIPE,
+                argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                 stdout=stdout, stderr=stderr, start_new_session=True,
             )
         except OSError as exc:

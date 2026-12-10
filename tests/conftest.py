@@ -2,9 +2,12 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
+from textwrap import dedent
 from types import SimpleNamespace
 
 import pytest
@@ -61,3 +64,68 @@ def fake_cli(tmp_path, sebland_home, monkeypatch):
         monkeypatch.setenv("SEBLAND_FAKE_TIMEOUT_S", "10")
         return SimpleNamespace(config=load_config(), log=log)
     return create
+
+
+@pytest.fixture
+def interruptible_tree(tmp_path):
+    script = tmp_path / "process_tree.py"
+    ready = tmp_path / "process_tree.ready"
+    script.write_text(dedent("""\
+        import os
+        import signal
+        import sys
+        from pathlib import Path
+
+        ready = Path(sys.argv[1])
+        leader = os.getpid()
+        signal.signal(signal.SIGTERM, lambda *_: None)
+        child = os.fork()
+        if child == 0:
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            signal.alarm(30)
+            temporary = ready.with_suffix(".tmp")
+            temporary.write_text(f"{leader} {os.getpid()}")
+            temporary.replace(ready)
+            while True:
+                signal.pause()
+        os.waitpid(child, 0)
+        """), encoding="utf-8")
+
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    def interrupt(command, *, cwd):
+        process = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        group = None
+        pids = ()
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert ready.is_file(), f"进程树未就绪，外层进程退出码：{process.poll()}"
+            pids = tuple(map(int, ready.read_text().split()))
+            leader, grandchild = pids
+            assert os.getpgid(leader) == os.getpgid(grandchild) == leader
+            group = leader
+            process.send_signal(signal.SIGINT)
+            stdout, stderr = process.communicate(timeout=13)
+            deadline = time.monotonic() + 1
+            while any(map(alive, pids)) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            assert not any(map(alive, pids)), f"进程组仍有残留：{pids}"
+            return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+        finally:
+            if group is not None and any(map(alive, pids)):
+                try:
+                    os.killpg(group, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            if process.poll() is None:
+                process.kill()
+                process.communicate()
+
+    return SimpleNamespace(script=script, ready=ready, interrupt=interrupt)

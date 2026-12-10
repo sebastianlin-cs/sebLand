@@ -174,3 +174,29 @@ def test_unwritable_event_log_leaves_task_created(flow):
     assert result.returncode == 1 and "events.jsonl" in result.stderr
     assert json.loads((task_dir / "state.json").read_text())["status"] == "created"
     assert not cli_log.exists()
+
+
+def test_sigint_stops_implementation_before_commit_or_verify(
+    flow, git_repo, tmp_path, monkeypatch, interruptible_tree,
+):
+    _, command, task_id, task_dir, cli_log = flow(implement="interrupt", accept="touch verify-was-run")
+    monkeypatch.setenv("SEBLAND_FAKE_TREE_SCRIPT", str(interruptible_tree.script))
+    monkeypatch.setenv("SEBLAND_FAKE_TREE_READY", str(interruptible_tree.ready))
+    original = _git(git_repo, "rev-parse", "main")
+    result = interruptible_tree.interrupt([*command, "run", task_id, "--fg", "--json"], cwd=tmp_path)
+    assert result.returncode == 130, result.stderr
+    state = json.loads((task_dir / "state.json").read_text())
+    assert json.loads(result.stdout) == state
+    assert state["status"] == "failed" and state["stage"] == "implement"
+    assert state["error"]["kind"] == "stopped" and state["error"]["run"] == "implement-1"
+    assert [(run["stage"], run["exit_code"]) for run in state["runs"]] == [("design", 0), ("implement", None)]
+    logs = [json.loads(line) for line in cli_log.read_text().splitlines()]
+    assert [record["agent"] for record in logs] == ["claude", "codex"]
+    events = [json.loads(line) for line in (task_dir / "events.jsonl").read_text().splitlines()]
+    assert [event["data"] for event in events if event["type"] == "stopped"] == [state["error"]]
+    assert not {"committed", "verified"}.intersection(event["type"] for event in events)
+    worktree = Path(state["worktree"])
+    assert _git(worktree, "rev-parse", "HEAD") == state["base_sha"] == original
+    assert _git(worktree, "status", "--porcelain") == "?? fake_codex_change.txt"
+    assert state["verify"]["exit_code"] is None and not (task_dir / "verify.log").exists()
+    assert not (worktree / "verify-was-run").exists()

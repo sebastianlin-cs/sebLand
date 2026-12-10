@@ -16,6 +16,9 @@ def main(agent="codex"):
     if log:
         with Path(log).open("a", encoding="utf-8") as stream:
             record = {"agent": agent, "argv": argv, "prompt": prompt, "cwd": str(Path.cwd())}
+            env_keys = os.environ.get("SEBLAND_FAKE_ENV_KEYS", "").split()
+            if env_keys:
+                record["env"] = {key: os.environ[key] for key in env_keys if key in os.environ}
             stream.write(json.dumps(record, ensure_ascii=False) + "\n")
     scenario = os.environ.get(f"SEBLAND_FAKE_{agent.upper()}_SCENARIO") or os.environ.get("SEBLAND_FAKE_SCENARIO", "done")
     if scenario == "fail":
@@ -23,6 +26,12 @@ def main(agent="codex"):
         return 1
     if scenario == "timeout":
         time.sleep(float(os.environ.get("SEBLAND_FAKE_TIMEOUT_S", "60")))
+    if scenario == "interrupt":
+        if agent == "codex":
+            Path("fake_codex_change.txt").write_text("应当保留为未提交改动\n", encoding="utf-8")
+        os.execv(sys.executable, [
+            sys.executable, os.environ["SEBLAND_FAKE_TREE_SCRIPT"], os.environ["SEBLAND_FAKE_TREE_READY"],
+        ])
     if scenario == "malformed":
         print("{")
         if agent == "codex" and "-o" in argv:

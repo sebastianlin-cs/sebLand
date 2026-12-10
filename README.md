@@ -115,3 +115,5 @@ sebland show ID --json
 ```
 
 前台流程由 Claude 在原仓库读代码并写设计，再由 Codex 在任务 worktree 中实现。sebland 在该 worktree 执行验收。任务进入 `review` 后，可从 `show` 读取验收退出码和日志路径。若 Claude 或 Codex 提问，或配置要求审阅设计，流程停在 `waiting_user`。M1 需要显式传入 `--fg`。
+
+Claude 和 Codex 默认接收基本系统变量和各自的配置目录。若需要额外的代理或认证环境变量，在 `config.toml` 的 `[claude]` 或 `[codex]` 中用 `env_passthrough` 列出变量名，值仍从当前终端读取。验收命令继承当前环境。

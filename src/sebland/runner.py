@@ -116,6 +116,8 @@ class _Runner:
         self._save()
         self._event("stage_finished", stage=stage, run=label, exit_code=entry["exit_code"], outcome=outcome)
         if self.state.status == "failed":
+            if self.state.error["kind"] == "stopped":
+                self._event("stopped", **self.state.error)
             self._event("failed", **self.state.error)
 
     def _fail(self, stage: str, label: str, kind: str, message: str) -> None:

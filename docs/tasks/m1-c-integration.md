@@ -93,14 +93,20 @@
 
 ## 交接
 
-- **分支与提交**：按本轮授权在 `codex/m1` 和 `/Users/xinjielin/.codex/worktrees/m1/sebLand` 串行完成。主线基线为 `b61826a`，A 为 `6acde4b`，B 为 `332bcae`。C 的交付 SHA 可用 `git log -1 --format=%h -- docs/tasks/m1-c-integration.md` 查看。
+- **分支与提交**：按用户授权在 `codex/m1` 和 `/Users/xinjielin/.codex/worktrees/m1/sebLand` 串行完成。原基线为 `b61826a`，A 为 `6acde4b`，B 为 `332bcae`，C 初次交付为 `e7e83ae`。本轮通过 `5a3a873` 将 `main` 的 `948de7d` 合入 `codex/m1`，保留了 Claude 审核和原试跑记录。
 - **改动**：新增持锁前台 runner、`run ID --fg` 和 show 的差异摘要。统一记录三阶段运行元信息，归档两种 agent 的产物和独立验收日志。A/B 共用 proc.py 清理进程组，容忍 macOS 存活探测的瞬态 EPERM，leader 退出后仍检查组内子进程。保留 A/B 公共接口和 M0 状态格式。
 - **验证**：`uv run pytest -q` 最终 126 项通过，耗时 23.03 秒。覆盖三种验收结果（0、非零、124）、重复运行与互斥锁、两阶段提问、设计闸门、blocked/坏输出/CLI 失败、前台参数、日志不可写和无代码改动。首次 125 项通过后启动真实试跑，随后补了日志不可写时保留 created 的处理和回归测试，未重复调用模型。差异检查通过。
 - **真实试跑记录**：
-  - 2026-12-09，以新建的 `/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-trial-un5k8bq9/calculator` 为目标仓库，base 为 `main`（`8095938809d45a699cdd845ef4a59f811bfac073`）。任务 `261209-01` 的 task.md 要求只修复 `calc.py` 的减法错误，保留函数签名和现有测试。验收覆盖 `add(2, 3) == 5` 和 `add(-4, 1) == -3`。
+  - 2026-12-09，以新建的 `/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-trial-un5k8bq9/calculator` 为目标仓库，base 为 `main`（`8095938809d45a699cdd845ef4a59f811bfac073`）。任务 `261209-01` 的 task.md 要求修复 `calc.add`，使其执行加法，保留函数签名和现有测试。验收覆盖 `add(2, 3) == 5` 和 `add(-4, 1) == -3`。
   - 先在 base 执行 `/Users/xinjielin/.local/share/uv/python/cpython-3.12.15-macos-aarch64-none/bin/python3.12 -m unittest -v`，确认退出 **1**。用临时 `UV_TOOL_DIR`/ `UV_TOOL_BIN_DIR` 执行 `uv tool install -e .`，从仓库外用该安装运行 `sebland run 261209-01 --fg` 和 `sebland show 261209-01 --json`。明确设置 `design_gate = "auto"` 和 `auto_commit = true`。
   - Claude Code 2.1.341 和 Codex CLI 0.174.0-alpha.17 各运行一次，均返回 done。前台命令返回 **0**，耗时 **39.629 秒**。任务进入 `review`，独立验收命令退出 **0**（1 项 unittest，0.042 秒），过程中没有人工介入。
   - 任务分支 `sebland/261209-01` 上生成一个提交 `7a755638809efcef854fa10be3802215a1503ac2`，只修改 `calc.py`。独立核对了原仓库 base SHA、两工作区状态和实际改动，原仓库保持干净。
   - task.md、state.json、events.jsonl、design.md、result.md、verify.log 与各阶段的日志保留在 `/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-trial-un5k8bq9/data/tasks/261209-01/`。独立核对结果在 `/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-trial-un5k8bq9/verification.json`，目标 worktree 为 `/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-trial-un5k8bq9/data/worktrees/261209-01`。
 - **Obsidian 试跑记录草稿**：2026-12-09，M1 在新建的 calculator 仓库完成一次真实前台跑通。Claude 产出设计，Codex 修复加法，sebland 在任务 worktree 独立运行 unittest。任务 261209-01 进入 review，验收退出 0，任务分支新增一个提交，原 base 未变，全程无需人工介入。
-- **未完成 / 下一步**：A/B/C 已依次交付。C 的真实任务停在 review，项目分支 `codex/m1` 停在待验收，等待用户决定是否合并。
+- **未完成 / 下一步**：A/B/C 及本轮审核修复均在 `codex/m1` 待验收。真实任务停在 review，等待用户验收项目分支。
+
+### Claude 审核必改项复验（2026-12-09）
+
+- **环境白名单**：按第 7.8、11 节实现 `AGENT_ENV_ALLOWLIST` 和 `build_agent_env()`。Claude 和 Codex 分别读取配置 `env_passthrough`，默认空列表。默认允许两个 CLI 的配置目录、`LC_*` 和 `SEBLAND_FAKE_*`。测试覆盖缺失变量、配置类型、透传和会话变量隔离。另验明 `run_cli()` 只用显式传入的 `env`，验收命令继续继承完整环境。
+- **中断与清理**：对 A 的 `run_cli()`、B 的 `run_verify()` 和 C 的 `run --fg` 发送实际 `SIGINT`。三条测试均核对启动的子进程和孙进程已退出。A、B 将 `KeyboardInterrupt` 传回调用方。C 在实现阶段中断后退出 130，写入 `failed/stopped` 和 `stopped` 事件，保留未暂存改动，任务分支没有新提交，未执行验收。
+- **重测**：专项测试 17 项通过。加强中断测试，确认已有文件改动也不会被误提交后，重跑 `uv run pytest -q`，最终 **137 项通过，耗时 24.63 秒**。差异检查通过。本轮复验使用假 CLI，真实试跑沿用初次交付记录。

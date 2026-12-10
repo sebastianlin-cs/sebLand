@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from sebland.adapters.base import CLIExitError, reject_overrides, run_cli
+from sebland.adapters.base import CLIExitError, build_agent_env, reject_overrides, run_cli
 from sebland.config import Config
 from sebland.schema import STAGE_RESULT_SCHEMA, BadOutputError, StageResult, validate_stage_result
 
@@ -28,7 +28,10 @@ class CodexAdapter:
         if settings.model:
             argv.extend(("--model", settings.model))
         argv.extend(settings.extra_args)
-        result = run_cli(argv, cwd=cwd, stdin_text=prompt, run_dir=run_dir, timeout_s=settings.timeout_s)
+        result = run_cli(
+            argv, cwd=cwd, stdin_text=prompt, run_dir=run_dir, timeout_s=settings.timeout_s,
+            env=build_agent_env(settings.env_passthrough),
+        )
         if result.returncode:
             raise CLIExitError(
                 f"Codex CLI 退出码 {result.returncode}，详见 {result.stderr_path}",

@@ -14,6 +14,7 @@ class AgentConfig:
     model: str = ""
     timeout_s: int = 3600
     extra_args: list[str] = field(default_factory=list)
+    env_passthrough: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -52,7 +53,7 @@ def _section(name: str, raw: object, default: object) -> object:
             warnings.warn(f"未知配置项：{name}.{key}", stacklevel=2)
             continue
         expected = getattr(default, key)
-        if key == "extra_args":
+        if key in ("extra_args", "env_passthrough"):
             valid = isinstance(value, list) and all(isinstance(x, str) for x in value)
         elif key == "max_budget_usd":
             valid = type(value) in (int, float) and value >= 0
