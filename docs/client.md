@@ -360,7 +360,7 @@ TaskSummary  {id, title, status, stage, interrupted, updated_at}  # 与 sebland 
 | `answer` | `{"qid", "text"}`，一次答一题 |
 | `approve` | `{}` |
 | `retry` | `{"from": "design"\|"implement"\|"verify", "reset"?: true}`。带 `reset` 前，界面先弹窗列出将要执行的 git 命令，你确认后才发送 |
-| `run` | `{}`。只用于中断的任务（`interrupted` 为 true）：在后台从当前阶段继续，与命令行的 `sebland run ID` 相同（M3） |
+| `run` | `{}`。只用于中断的任务（`interrupted` 为 true）：在后台从当前阶段继续，与命令行的 `sebland run ID` 相同（M3；用户确认，2026-12-10，见 M5a 卡「待确认」第 1 条） |
 | `stop`、`accept`、`reject` | `{}` |
 | `clean` | `{"force"?: true}` |
 

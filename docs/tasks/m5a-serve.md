@@ -1,6 +1,6 @@
 # M5a 本地服务与 Claude 对话
 
-- **状态**：草稿（用户确认后改为待开始）
+- **状态**：待开始
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5a-serve` · `/Users/xinjielin/.codex/worktrees/m5a-serve/sebLand`
 - **依据**：`docs/client.md` v0.4，其中第 9 节是接口契约，以它为准；另见第 4–7 节（概念、agent 配置、对话与运行、工作目录与并发）和第 5.1、9.4 节里 Claude 的部分。`docs/architecture.md` 第 4 节（仓库布局）、第 7.7 节（超时与取消）、第 7.8 节（环境变量白名单）、第 8 节（锁与后台运行）、第 14 节（安全边界）
@@ -76,7 +76,7 @@ src/sebland/
 - `retry` 带 `reset` 时，确认已经在界面上做过（第 9.3 节），服务直接执行，不需要终端。
 - 成功时返回 200 和操作之后的任务详情；当前状态不允许时 409，message 写明允许的操作（对应命令行的退出码 4）。需要继续运行的，等 runner 就绪后再返回（M3）。
 - `/task` 消息：第一行 `/task` 后面是标题，其余各行是目标。用项目的 `base` 和 `accept` 新建任务，目标写进 task.md 的「目标」一节，在后台运行，写 `task.created`。项目没设 `accept` 时 422。
-- `run` 操作（「待确认」第 1 条）：只用于 `interrupted` 为 true 的任务，效果与 `sebland run ID` 相同。
+- `run` 操作（「待确认」第 1 条，用户已同意）：只用于 `interrupted` 为 true 的任务，效果与 `sebland run ID` 相同。
 
 **diff 与提交**（第 9.3 节）：`additions`、`deletions` 用 `git diff --numstat HEAD`；未跟踪的文件只列出；patch 超过 1 MB 时截断，`truncated` 为 true。提交只在会话的工作目录里做，`paths` 省略时用 `git add -A`；有排队或运行中的可写运行、或者没有改动时 409。
 
@@ -118,14 +118,15 @@ src/sebland/
 - [ ] 对 runner 发 `kill -9` 后，服务把运行记为 failed（error 为 runner 意外退出）并补写终态事件，写锁已释放，残留的假 CLI 进程被终止
 - [ ] 发给 Codex agent 的运行记为 failed，error 写明要等 M5b
 - [ ] SSE：补发、实时推送、心跳，断开后用最后的游标续接，不重复、不缺；`task.update`；`/api/stream` 的 `thread.status` 和 `notify`
-- [ ] 流水线任务：`/task` 建任务并在后台运行；各 action 成功时返回 200 和任务详情，不允许时 409 并写明允许的操作；带 `reset` 的 `retry` 不需要终端；`run` 能继续中断的任务（「待确认」第 1 条同意时）
+- [ ] 流水线任务：`/task` 建任务并在后台运行；各 action 成功时返回 200 和任务详情，不允许时 409 并写明允许的操作；带 `reset` 的 `retry` 不需要终端；`run` 能继续中断的任务，对没有中断的任务返回 409
 - [ ] diff 与提交：未跟踪的文件只列出；patch 超过 1 MB 时截断；有可写运行或没有改动时，提交返回 409
 - [ ] 真实试跑（临时仓库、临时 `SEBLAND_HOME`、真实的 claude）：@claude 问答两轮，第二轮记得第一轮；建一个可写的 Claude agent 改文件并跑测试，`changed_files` 正确；停止一个运行后再 @，仍接着同一个会话。再用 M6 的 `npm run dev` 接上真的服务（`SEBLAND_DESKTOP_BACKEND` 指向本 worktree 的 `sebland`）走一遍对话和停止。试跑前后 `~/.claude/settings.json`、`~/.codex/config.toml` 的 `shasum` 一致；交接里记下用量
 - [ ] README 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及负责文件
 
 ## 待确认
 
-1. **流水线任务的 `run` 操作**（接口新增，需要用户确认）：M3 之后，runner 意外退出的任务会显示「中断」，命令行用 `sebland run ID` 继续；第 9.3 节原来的操作里没有 `run`，界面上只能提示你回终端。建议加一个 `run` 操作，只用于中断的任务。已经先写进 `docs/client.md` v0.4 第 9.3 节，等你确认；不同意就删掉，界面只显示「中断」。
+1. **流水线任务的 `run` 操作**（接口新增，需要用户确认）：M3 之后，runner 意外退出的任务会显示「中断」，命令行用 `sebland run ID` 继续；第 9.3 节原来的操作里没有 `run`，界面上只能提示你回终端。建议加一个 `run` 操作，只用于中断的任务。已经先写进 `docs/client.md` v0.4 第 9.3 节。
+   - **答复**（2026-12-10）：用户同意加 `run` 操作。
 
 ## 交接
 
