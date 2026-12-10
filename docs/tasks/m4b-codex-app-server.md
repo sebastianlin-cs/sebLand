@@ -1,6 +1,6 @@
 # M4b Codex App Server 实测
 
-- **状态**：草稿
+- **状态**：待开始
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m4b-app-server` · `/Users/xinjielin/.codex/worktrees/m4b-app-server/sebLand`
 - **依据**：`docs/client.md` 第 2 节（agent 的个人设置、Codex 的对话运行），第 5.2、9.4 节中标〔M4b〕的项；`docs/architecture.md` 第 7.8 节（环境变量白名单）、第 14 节（安全边界）
