@@ -1,6 +1,6 @@
 # M6 桌面客户端
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m6-desktop` · `/Users/xinjielin/.codex/worktrees/m6-desktop/sebLand`
 - **依据**：`docs/client.md` 第 9 节（接口契约，以它为准）、第 10 节（桌面客户端），以及第 6.1、6.4、7 节（发消息、运行、diff 与提交）；M4 的 C1–C3 实测（`docs/tasks/m4-client-probe.md`）
@@ -128,9 +128,18 @@ desktop/
 1. **前端用 TypeScript**：第 9.3 节的对象可以直接写成类型，字段写错在编译时就能发现；代价是多一步类型检查。确认后同步修改 `AGENTS.md` 的技术栈。
    - **答复**（2026-12-09）：用户确认用 TypeScript；`AGENTS.md` 的技术栈已同步更新。
 
+2. **任务操作的成功响应**：`docs/client.md` 第 9.3 节约定返回对应 CLI 的 `--json` 输出。当前 `stop`、`accept`、`reject`、`clean` 在 CLI 中只有文本输出，`answer`、`approve`、`retry` 返回任务状态 JSON。需明确前四个操作的 HTTP 成功响应。界面在成功后读取任务详情。
+   - **答复**（2026-12-10）：用户确认这四个操作返回 HTTP 200 和任务状态 JSON，与其余任务操作一致。
+
 ## 交接
 
-- **分支与提交**：
-- **改动**：
-- **验证**：
-- **未完成 / 下一步**：
+- **分支与提交**：`codex/m6-desktop` · `/Users/xinjielin/.codex/worktrees/m6-desktop/sebLand`。从 `main` 的 `657cb09` 开始，代码和交接在本分支的同一个提交。
+- **改动**：新增 Electron 桌面壳、React 三栏工作区、Vite 同源开发代理、内存假服务、Vitest 测试和 [桌面端 README](../../desktop/README.md)。假服务遵循第 9 节接口，以脚本推送两个默认 agent 的事件。任务操作成功响应采用本卡「待确认」第 2 条的答复。
+- **验证**
+  - 在 Node 24.21.0 / npm 11.19.0、macOS arm64 上通过 `npm ci`、`npm run typecheck`、`npm test`（13 项）、`npm run build` 和 `npm run package`。HTTP 测试覆盖第 9.3 节全部路由的成功和错误响应，以及任务各 action、SSE 补发、心跳和续接。测试与试跑后检查过进程，无遗留假服务。
+  - 在 `npm run dev` 的实际窗口里验证新建会话、@ 补全和分段输出、工具调用、权限拒绝、目录外改动、停止、默认收件人和修改收件人、任务逐题回答及设计审批、重置确认及取消、部分提交、Agent 管理、stale 提示和新开会话、改标题和独立 worktree 切换。核对了三栏和 740 px 布局。浏览器模式成功添加临时文件夹为项目；打包版通过选择器 IPC 模拟返回临时文件夹后也成功添加。
+  - 打包产物为 `desktop/release/mac-arm64/sebLand.app`，约 259 MiB。检查了 app.asar 和 Resources，外置 UI 资源可由后端读取，包内无假服务。直接运行可执行文件并指定假服务可用。打包版断开 SSE 后显示「已断开」并自行恢复，单次回复没有重复。第二次启动恢复既有窗口。
+  - 不指定假服务，通过 Finder 使用的 LaunchServices 路径打开 .app，显示当前 CLI 不支持 `serve` 的 stderr、退出码和「重试」。试跑中终止后端也显示错误及 stderr，点击「重试」连接到新进程。另用临时夹具核对了找不到后端、提前退出、握手首行无效、10 秒握手超时，以及 SIGTERM 后约 3 秒升级为 SIGKILL。
+  - 窗口失焦时未签名构建的 macOS 通知返回 `UNErrorDomain` 错误 1，实测回退后 Dock 角标为 `1`，回退路径同时调用 Dock 跳动。打包版复制功能验证了受信页面的剪贴板写入权限和完整回复内容。
+  - `npm audit --omit=dev` 报告 0 项。完整 `npm audit` 报告开发依赖树中 12 项，包括 `tar` 的 1 项高危。
+- **未完成 / 下一步**：macOS 会话锁定，原生文件夹面板的实际选取待用户人工核对。用户验收时用 `npm run dev` 走一遍对话、停止、任务卡片和提交，再决定是否合入。M5 完成后用真实 `sebland serve` 联调；本卡第 2 条答复可供 M5 更新契约。

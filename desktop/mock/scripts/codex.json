@@ -1,0 +1,18 @@
+[
+  {"type":"text.delta","data":{"item":"intro","text":"我先检查示例项目"}},
+  {"type":"text.delta","data":{"item":"intro","text":"的入口和测试。"}},
+  {"type":"text.done","data":{"item":"intro","text":"我先检查示例项目的入口和测试。"}},
+  {"type":"tool.start","data":{"item":"edit","name":"apply_patch","input":{"path":"src/index.ts"}}},
+  {"type":"file.change","data":{"path":"src/index.ts","kind":"edit","outside":false}},
+  {"type":"file.change","data":{"path":"notes.md","kind":"create","outside":false}},
+  {"type":"file.change","data":{"path":"/example/shared/config.toml","kind":"edit","outside":true}},
+  {"type":"tool.end","data":{"item":"edit","ok":true,"output":"更新了示例入口。"}},
+  {"type":"tool.start","data":{"item":"restricted","name":"shell","input":{"command":"git add src/index.ts"}}},
+  {"type":"tool.end","data":{"item":"restricted","ok":false,"output":"操作需要额外权限。"}},
+  {"type":"text.delta","data":{"item":"result","text":"入口已更新，"}},
+  {"type":"text.delta","data":{"item":"result","text":"可以审阅改动。"}},
+  {"type":"text.done","data":{"item":"result","text":"入口已更新，可以审阅改动。"}},
+  {"type":"message.agent","data":{"text":"我先检查示例项目的入口和测试。\n\n入口已更新，可以审阅改动。","truncated":false}},
+  {"type":"usage","data":{"models":["gpt-5"],"input_tokens":830,"output_tokens":129,"cache_read_tokens":124,"reasoning_tokens":40}},
+  {"type":"run.status","data":{"status":"done","changed_files":["src/index.ts","notes.md"],"denials":[{"item":"restricted","name":"shell","input":{"command":"git add src/index.ts"}}],"duration_s":0}}
+]
