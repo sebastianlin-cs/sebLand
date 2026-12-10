@@ -1,69 +1,57 @@
 # M1-A 协议、提示词与 CLI 适配器
 
 - **状态**：待开始
-- **负责 agent**：Codex A（独立开发会话；完成后接 C 集成卡）
+- **负责 agent**：Codex A（独立开发会话）
 - **分支 / worktree**：`codex/m1-adapters` · `/Users/xinjielin/.codex/worktrees/m1-adapters/sebLand`
-- **依据**：`docs/architecture.md` 第 4、5.6、7.1–7.3、7.7、10–14 节；M1-0 已验收的衔接结论
-- **前置**：M1-0 验收结论已纳入 main；与 B 从同一个 main 提交创建分支，并在交接记录共同基线 SHA
+- **依据**：`docs/architecture.md` 第 5.6、7.1–7.3、7.7、**7.8（模块接口）**、10、11、12、14 节
+- **前置**：M1-0 已合入 main。与 B 从同一个 main 提交开始，并在交接中记录这个基线 SHA
 
 ## 派活
 
 ### 目标
 
-交付 runner 可调用的 schema、提示词和两种 CLI 适配器，并扩充假 CLI 证明调用协议正确。本卡与 B 并行，不串接 runner 或用户命令。
+按第 7.8 节交付 runner 可调用的 schema 校验、提示词渲染和两个 CLI 适配器，并按 M1-0 的实测结论调整假 CLI。本卡与 B 并行，不接 runner，也不加用户命令。
 
 ### 负责文件
 
 - `src/sebland/schema.py`、`src/sebland/prompts.py`
-- `src/sebland/adapters/__init__.py`、`src/sebland/adapters/base.py`
-- `src/sebland/adapters/claude.py`、`src/sebland/adapters/codex.py`
-- `tests/conftest.py`：仅扩充假 CLI 配置和相关 fixture，保留 M0 隔离约束
+- `src/sebland/adapters/__init__.py`、`base.py`、`claude.py`、`codex.py`
+- `tests/conftest.py`：并行期间只有本卡可以改；仅扩充假 CLI 相关的 fixture，保留 M0 的隔离约束
 - `tests/fakes/fake_claude.py`、`tests/fakes/fake_codex.py`、`tests/test_fakes.py`
 - `tests/test_schema.py`、`tests/test_prompts.py`、`tests/test_adapters.py`
 - 本任务卡：状态、待确认、交接
 
-### 实现边界
+### 实现要点
 
-- schema 遵循第 5.6 节：不引入 jsonschema；校验字段、类型、枚举、问题结构及 `needs_input` 非空问题等约束，支持严格 JSON Schema 所需格式。
-- 提示词用 `string.Template`；保留 task/design/answers 原文，明确设计只读、实现只写指定 worktree、不执行 commit/push、不切换分支。
-- Claude 适配器按第 7.2 节构造参数，兼容 `structured_output` 与 `result` 中的 JSON 字符串；Codex 按第 7.3 节从 stdin 传 prompt，从指定 `last.json` 获取结构化结果。
-- 配置中的 bin/model/timeout/extra_args，以及 Claude 的预算参数按现有配置语义使用。进程组和超时处理遵循第 7.7 节，保留 stdout/stderr 供排查。
-- 接口按 M1-0 的结论衔接；C 决定运行次数、路径和阶段文档落盘，适配器不修改任务的 state/events，不创建任务 worktree、不提交代码。
+- 函数签名、数据类、异常一律照第 7.8 节写。觉得 7.8 节不合适时，写进「待确认」，不要自行改动接口。
+- schema 校验不引入 jsonschema，按第 5.6 节校验：必填字段、类型、枚举、禁止额外字段、问题结构，以及 `needs_input` 时问题不能为空。
+- 提示词用 `string.Template`；task、design、answers 原文照搬（花括号、`$`、引号、换行都不能被误解释）。
+- 两个适配器的命令参数、提示词传入方式（stdin 还是参数）、结构化结果的取法，都以 M1-0 更新后的第 7.2、7.3 节为准。
+- 超时处理按第 7.7 节终止整个进程组；stdout/stderr 落盘到调用方给定的运行目录。M1 允许和 B 的 verify 各写一份，由 C 合并。
+- **假 CLI**：按 M1-0 交接中的「需要 A 调整假 CLI 的地方」修改，使其输出格式和参数解析与真实 CLI 一致；保留原有六种场景。
 
 ### 不要动
 
-- B 的 `gitops.py`、`verify.py` 及测试；`runner.py`、`cli.py`、README、M0 状态/路径/配置/锁模块
-- 依赖文件、架构契约、共同规则、角色文件和工具入口；需变更时先写「待确认」
-- 自动测试中的真实 Claude/Codex 调用；真实探测与 pytest 分开
+- B 的 `gitops.py`、`verify.py` 及其测试；`runner.py`、`cli.py`、README；M0 的 paths、config、state、events、lock、ids、taskfile
+- `docs/architecture.md`、依赖文件、`AGENTS.md`、角色文件、工具入口
+- 自动测试中不得调用真实的 claude 或 codex（真实探测已在 M1-0 完成）
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过且少于 30 秒，M0 测试保持通过
-- [ ] schema 的合法输出、缺字段、类型/枚举错误、额外字段和问题约束均有测试
-- [ ] 两种提示词包含规定内容；正文花括号、引号、换行和回答内容不会被模板误解释
-- [ ] 假 CLI 日志能断言完整 argv、prompt、cwd 及配置参数；Codex 的 stdin/schema/last.json 路径和 Claude 的权限/输出参数正确
-- [ ] Claude 两种封装均可解析；两种适配器都覆盖 done、needs_input、非零退出、超时、坏输出，错误和原始日志能供 C 使用
-- [ ] 假 CLI 原有六种场景继续可用，扩充保持与实际 CLI 协议一致，自动测试不调用真实 agent
-- [ ] 完成下方归属本卡的全部〔实测〕，记录 CLI 版本、命令、结果和本机日志路径；影响契约的结论先经确认
-- [ ] 交接记录供 C 导入的入口、结果/异常类型、路径责任和已验收提交 SHA；与 B 停笔前核对文件无交叉修改
-
-### 〔实测〕归属
-
-1. Claude JSON 外层实际字段，以及 `plan` 模式在 `-p` 下能否读取仓库并直接结束；仅在架构规定条件下采用 `dontAsk` + 只读工具方案。
-2. Codex 在 `workspace-write` 中能否于任务 worktree 运行测试、读取 Git 状态；提交仍由 sebland 执行。需要额外 `.git` 目录访问时先提出。
-3. 查明 `--trust`、`--approve-for-me` 的含义与适用性；没有确认含义前不使用，也不绕过架构第 14 节边界。
-
-探测使用独立临时 Git 仓库与明确的测试目标；通过已安装 Git 建探测 worktree，不依赖 B 的未完成代码。真实调用按届时用户派活授权执行，日志留本机；这次建卡不执行上述探测。
+- [ ] `uv run pytest` 全部通过，耗时少于 30 秒，M0 的测试保持通过
+- [ ] 对外接口与第 7.8 节逐一对应（名称、参数、返回值、异常）
+- [ ] schema：合法输出、缺字段、类型错误、枚举错误、额外字段、`needs_input` 无问题，都有测试
+- [ ] 提示词：包含第 10 节规定的内容；正文里的花括号、`$`、引号、换行原样保留，有测试
+- [ ] 通过假 CLI 日志断言两个适配器的完整参数、提示词内容和工作目录，与第 7.2、7.3 节一致
+- [ ] 两个适配器都覆盖 done、needs_input、非零退出、超时、坏输出；失败时抛出第 7.8 节规定的异常，原始日志可查
+- [ ] 假 CLI 已按 M1-0 的实测结论调整，原有六种场景仍然可用
+- [ ] 交接记录基线 SHA、交付提交 SHA，以及与 7.8 节不一致的地方（应当没有）
 
 ## 待确认
 
-记录真实 CLI 行为与架构不一致之处，以及任何需要偏离接口的改动；结论未确认前保留当前约定。
-
 ## 交接
 
-- **分支、共同基线与已验收提交**：
+- **分支、基线 SHA 与交付提交**：
 - **改动**：
-- **供 C 使用的接口 / 异常 / 路径约定**：
 - **验证**：
-- **〔实测〕版本、命令、结果与本机日志路径**：
 - **未完成 / 下一步**：

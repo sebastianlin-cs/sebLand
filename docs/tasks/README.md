@@ -24,40 +24,31 @@
 | 卡 | 状态 | 负责 agent |
 | --- | --- | --- |
 | [M0 骨架](m0-skeleton.md) | 已完成 | Codex |
-| [M1-0 接口衔接审查](m1-0-interface-review.md) | 待开始 | Claude Code |
-| [M1-A 协议与适配器](m1-a-adapters.md) | 待开始 | Codex A（独立会话） |
-| [M1-B Git 与验收模块](m1-b-git-verify.md) | 待开始 | Codex B（独立会话） |
-| [M1-C 前台集成与真实试跑](m1-c-integration.md) | 待开始 | Codex A（A/B 结束后） |
+| [M1-0 真实 CLI 实测与模块接口](m1-0-interface-review.md) | 待开始 | Codex |
+| [M1-A 协议、提示词与 CLI 适配器](m1-a-adapters.md) | 待开始 | Codex A |
+| [M1-B Git 隔离与独立验收](m1-b-git-verify.md) | 待开始 | Codex B |
+| [M1-C 前台主链路集成与真实试跑](m1-c-integration.md) | 待开始 | Codex |
 
-## M1 分工与执行顺序
+## M1 执行顺序
 
-本组卡基于已合并的 M0（实现 `7082718`、验收 `8c70d27`），遵循架构第 13 节的 A/B 并行方案。Claude 保持系统设计角色；A/B 是两个独立 Codex 会话，不是同一会话在一个目录切换分支。Gemini 仍预留，不派发本轮实现任务。
+```text
+M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
+        ├─→ M1-A（Codex A）→ 验收 → 合入 main ─┐
+        └─→ M1-B（Codex B）→ 验收 → 合入 main ─┴─→ M1-C（集成 + 真实试跑）→ 验收 → 合入 main
+```
 
-| 阶段 | 负责范围 | 启动条件 |
-| --- | --- | --- |
-| 0：Claude 审查 | 模块衔接、现有契约核对与兼容性设计补充 | 包含本组任务卡的 main |
-| A：Codex A | schema、prompts、adapters、假 CLI 与其 fixture | 0 的衔接结论验收并纳入 main，与 B 记录同一个起点 SHA |
-| B：Codex B | gitops、verify 及本卡单测 | 与 A 同时独立开始，不依赖 A 的未完成代码 |
-| C：Codex A 集成 | runner、CLI、端到端测试、README 和真实试跑 | A/B 分别验收并冻结交付 SHA，双方停止写入 |
-
-执行顺序为 **0 → A/B 并行 → 组件分别验收 → C 按 A→B 合入组件提交 → 前台集成与假 CLI 验收 → 真实试跑 → M1 整体验收与合入 main**。
-
-本组统一采用「A/B 先合入 C 集成分支，最后整体合 main」：组件验收通过后在各自交接记录 SHA，状态保留待验收，不要求先分别合入 main；C 从最新 main 建立专属分支，依次合入两个已验收提交。0 的设计结论则先纳入 main，供两条支线共享。合并遵循用户届时授权，M0 的合并授权不延续为 M1 自动合并授权。
-
-0 提前纳入 main 的仅限兼容性衔接设计；若实际要改变既有接口契约，由 0 提案并协调到对应代码卡，按共同规则在同一代码分支同步修改，不把契约变更单独先合入 main。
-
-### 文件与交接边界
-
-- 并行期间 `tests/conftest.py`、假 CLI 与其扩充测试只由 A 修改；B 的局部 fixture 放在 `test_gitops.py` / `test_verify.py`。A/B 都不改 runner、CLI、README 和 M0 公共层。
-- C 在 A/B 停笔后才开始写入，可补集成 fixture；组件问题交回原负责人修复并重新验收，合入更新后的已验收 SHA，不擅自覆盖对方代码。
-- C 负责统一的运行编号、任务产物归档、持锁 state/events 更新；A/B 交付可调用模块及结果/异常信息，不各自推进全局任务状态。
-- A 负责架构第 7.2、7.3 节的真实 CLI 行为探测；C 负责用户选定小仓库的完整试跑。自动测试始终使用假 CLI，真实试跑记录写在卡上，Obsidian 仅提供草稿。
-- C 卡跟踪默认策略和真实试跑目标的待确认项；尚未确定的事项不阻塞今天建卡，也不能在交接里当作已确认或已实测。
+- **M1-0 先做**：真实 CLI 的行为决定适配器怎么写，模块接口决定 A、B、C 能否对上。开始前用户需要先登录 Claude CLI。M1-0 修改的是 `docs/architecture.md`，合入前由 Claude 按设计角色审核。
+- **A、B 并行**：从同一个 main 提交开始，在两个独立的 Codex 会话、两个 worktree 中进行。负责文件不重叠；`tests/conftest.py` 和假 CLI 只归 A。
+- **A、B 各自合入 main**：两者都是还没有被调用的独立模块，各自带测试，单独合入没有风险。C 直接从最新的 main 开始，不需要再合并组件分支。
+- **C 最后做**：接上 runner 和 `run --fg`，把 A、B 中重复的超时处理合并为 `proc.py`，再用用户指定的真实小仓库跑通一次。
+- 每一次合入 main 都由用户决定；M0 的合并授权不延续到 M1。
 
 ### 派活方式
 
-先给 Claude：「读 `docs/tasks/m1-0-interface-review.md`，按卡开始。」0 通过后，分别在两个独立 Codex 会话派 A、B 卡；两卡组件验收通过后，再给 Codex A 派 C 卡。每个执行者按卡创建自己的分支/worktree，并记录实际基线和交付提交。
+依次对 Codex 说：
 
-卡中的分支与绝对路径均为计划值，派活时检查可用性并创建；Codex 创建 worktree 后按桌面客户端要求关联到对应聊天。本次仅准备和提交任务卡，没有创建 M1 开发 worktree、执行实现或启动真实 agent CLI。
+1. 「读 `docs/tasks/m1-0-interface-review.md`，按卡开始。」
+2. M1-0 合入后，分别在两个 Codex 会话里说：「读 `docs/tasks/m1-a-adapters.md`，按卡开始。」「读 `docs/tasks/m1-b-git-verify.md`，按卡开始。」
+3. A、B 都合入后：「读 `docs/tasks/m1-c-integration.md`，按卡开始。」
 
-上面的开发 worktree 用于开发 sebLand 本身；工具运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>` 仍遵循架构第 5、7 节，两种目录用途分开。
+注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。
