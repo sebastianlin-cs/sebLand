@@ -13,9 +13,11 @@
 
 ## 1. 目标与范围
 
-sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成三个阶段：**design**（Claude Code 出方案）→ **implement**（Codex CLI 改代码）→ **verify**（sebland 自己执行验收命令）。阶段之间只通过任务目录里的文件交接，状态可以随时从终端或手机 SSH 查看。
+sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成三个阶段：**design**（Claude Code 出方案）→ **implement**（Codex CLI 改代码）→ **verify**（sebland 自己执行验收命令）。阶段之间只通过任务目录里的文件交接，状态可以随时从终端查看。
 
-**不做**：图形界面、常驻服务、自动合并到主分支、多用户、Windows/Linux 支持、第三方 Python 依赖（测试用的 pytest 除外）。
+下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（草案）。
+
+**不做**：常驻服务、自动合并到主分支、多用户、Windows/Linux 支持、第三方 Python 依赖（测试用的 pytest 除外；中控选定模型后，其官方 SDK 可作为可选依赖）。图形界面原先不做，现在由桌面客户端提供（见 `docs/client.md`）；npm 依赖只放在 `desktop/` 目录下。
 
 ## 2. 已定决策
 
@@ -36,6 +38,9 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | agent CLI 的环境变量 | 白名单：基本变量 + `SEBLAND_FAKE_*` + 配置 `env_passthrough`；不继承外层 agent 会话的变量 | 用户已确认（2026-12-09） |
 | M1 前台入口 | `run ID` 必须带 `--fg`；缺少时提示后台将在 M3 提供并退出 2 | 用户已确认（2026-12-09） |
 | M2 范围 | answer、approve、retry、stop、accept、reject、clean 都在 M2；answer/approve/retry 之后在前台继续运行，M3 再改为后台 | 用户已确认（2026-12-09） |
+| 桌面客户端 | Electron 桌面壳 + React/Vite 界面 + Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
+| 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；@ 多个 agent 时并行；改动不自动提交 | 用户已确认（2026-12-09） |
+| 中控 | 先留 provider 接口，具体模型由用户以后选定；选定前不启用，没有 @ 的消息发给上一个回复的 agent | 用户已确认（2026-12-09） |
 | 中断后继续 | `run` 也接受「running 且锁空闲」（中断）的任务，从当前阶段继续 | 用户已确认（2026-12-09） |
 | stop | runner 写 `runner.pid`；stop 向 runner 发 SIGTERM，由持锁的 runner 自己清理并写 failed/stopped | 用户已确认（2026-12-09） |
 | 非终端的确认 | 需要输入 `y` 确认的操作（`retry --reset`）在非终端里直接拒绝，退出码 2 | 用户已确认（2026-12-09） |
@@ -46,7 +51,7 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 
 ```mermaid
 flowchart LR
-  U[我：终端 / 手机 SSH] -->|new / run / answer / show| CLI[sebland CLI]
+  U[我：终端] -->|new / run / answer / show| CLI[sebland CLI]
   CLI --> S[(~/.sebland/tasks/ID)]
   CLI -->|后台启动| R[runner 进程]
   R --> S
@@ -382,7 +387,7 @@ git -C <worktree> diff --cached --quiet || git -C <worktree> commit -m "sebland:
   2. runner 运行期间为 SIGTERM 安装处理函数（退出时恢复原处理函数）：正在执行阶段时抛出 `StopRequested`（继承 `BaseException`），由第 7.8 节的 `run_cli()`/`run_verify()` 清理子进程组；不在阶段中时只记下请求，runner 在开始下一个阶段前检查到后直接停下。
   3. runner 把 `StopRequested` 和 `KeyboardInterrupt` 同样处理：`failed`，`error.kind = "stopped"`，记录 `stopped` 和 `failed` 事件，不提交、不验收。前台进程的退出码：Ctrl-C 为 130，stop 为 143。
   4. `stop ID`：先试着拿锁。拿到了说明没有 runner 在运行，释放后退出 4（状态为 running 时提示「任务已中断，可用 run 继续」）。拿不到就读 `runner.pid`，发 SIGTERM，每 0.2 秒检查一次锁，最多等 15 秒；锁释放后输出最终状态，退出 0。超时则对 runner 发 SIGKILL，提示「runner 未响应，已强制结束，子进程可能残留」，退出 1；此时任务显示为中断，残留进程在 M3 处理。
-- **验收命令的残留进程**（M2）：`run_verify()` 在 `sh` 正常结束后，对它的进程组补发一次 SIGTERM（`ProcessLookupError` 视为已结束），清理验收命令用 `&` 留下的进程。
+- **验收命令的残留进程**（M2）：`run_verify()` 在 `sh` 正常结束后，对它的进程组补发一次 SIGTERM，清理验收命令用 `&` 留下的进程。`ProcessLookupError` 视为已结束；`PermissionError` 同样忽略（macOS 上组里只剩僵尸进程时 `killpg` 返回 EPERM）。这一步不能改变验收结果。
 
 ### 7.8 模块接口
 
@@ -635,7 +640,7 @@ subprocess.Popen(
 )
 ```
 
-  写入 `runner.pid` 后立即返回。`caffeinate -i` 防止 Mac 在任务运行时进入空闲睡眠（合盖仍会睡眠，这一点在 M4 处理）。`--fg` 在前台运行，便于调试；M1 阶段先只实现前台运行。
+  写入 `runner.pid` 后立即返回。`caffeinate -i` 防止 Mac 在任务运行时进入空闲睡眠（合盖仍会睡眠，这一点随手机接续一起延后）。`--fg` 在前台运行，便于调试；M1 阶段先只实现前台运行。
 - `_runner` 是内部子命令，不出现在 `--help` 中。
 
 ## 9. 命令规格
@@ -756,8 +761,9 @@ auto_commit = true
 | **M0 骨架** | pyproject、paths、config、ids、taskfile、state、events、lock、cli 中的 `new`/`ls`/`show`；conftest 与假 CLI | `uv run pytest` 通过；同一天连续 `new` 编号递增，并发 `new` 编号不重复；task.md 缺字段时 `show` 给出提示；state 原子写入；`uv tool install -e .` 后可直接运行 `sebland` |
 | **M1 跑通一次** | schema、prompts、adapters（claude/codex）、gitops、verify、runner（前台）、`run --fg` | 假 CLI 下，done 场景能从 created 走到 review，任务分支上有提交、verify.log 中有退出码；〔实测〕项全部完成并记录；用一个真实的小仓库跑通一次 |
 | **M2 人工介入与恢复** | answer、approve、retry、stop（前台）、accept、reject、clean、中断后用 `run` 继续、设计闸门、失败分类 | ask_once → answer → review；fail、timeout、bad_json 都进入 failed 且 `error.kind` 正确；`retry --from implement` 不重跑 design（通过假 CLI 日志断言） |
-| **M3 后台与并行** | background、`run` 默认后台、`logs -f`、stop 终止进程组、「中断」识别 | 两个任务的运行时间重叠，各自有独立的 worktree 和产物；对 A 执行 stop 不影响 B；kill -9 掉 runner 后 `ls` 显示中断，retry 能恢复 |
-| **M4 手机接续** | 文档和脚本为主：开启远程登录、防睡眠设置、外网访问方案、`ls` 窄屏核对 | 我在手机上实际完成一次：查看状态 → 回答问题 → 断开 → 重连后看到最新结果 |
+| **M3 后台与并行** | background、`run` 默认后台、`logs -f`、stop 终止进程组、「中断」识别 | 两个任务的运行时间重叠，各自有独立的 worktree 和产物；对 A 执行 stop 不影响 B；kill -9 掉 runner 后 `ls` 显示中断，`run` 能继续 |
+| **M4–M7 桌面客户端与中控** | 见 `docs/client.md` 第 12 节：M4 实测与接口、M5 本地服务、M6 桌面客户端、M7 中控 | 见 `docs/client.md` 和各自的任务卡 |
+| （延后）手机接续 | 原 M4。到时大概率改为让手机打开本地服务的网页，而不是 SSH | 延后，到时重新设计 |
 
 **并行拆分**（M0 完成、接口固定之后）：M1 可以分给两个 agent，各用自己的 worktree：
 
@@ -779,5 +785,6 @@ auto_commit = true
 
 1. 设计闸门的默认值（auto 还是 always）、自动提交——本文按 auto + 自动提交来写，可以随时改配置。
 2. 第一轮用哪个真实仓库试跑。
-3. M4 外网访问：只在局域网使用，还是用 Tailscale 等方案。
+3. 手机接续的外网访问方式：随手机接续一起延后。
 4. 是否需要统计每次运行的成本和 token（Claude 的 JSON 输出带有费用信息，〔实测〕后决定）。
+5. 中控用哪家的模型 API（M7 之前定，见 `docs/client.md` 第 8.3 节）。

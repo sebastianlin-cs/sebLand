@@ -41,7 +41,7 @@
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过，耗时少于 30 秒；测试结束后没有遗留的 runner 或假 CLI 进程
+- [ ] `uv run pytest` 全部通过，耗时少于 45 秒；测试结束后没有遗留的 runner 或假 CLI 进程
 - [ ] `run ID`（不加 `--fg`）在 3 秒内返回，任务随后在后台走到 review；`runner.log`、`runner.pid` 在运行期间存在，结束后 `runner.pid` 已删除
 - [ ] 对正在运行的任务再执行 `run` 返回退出码 4，不会启动第二个 runner
 - [ ] 两个任务用 `slow` 场景同时运行：运行时间有重叠（用事件时间戳断言），各自有独立的 worktree、分支和产物，最终都到达 review
@@ -64,6 +64,8 @@
    - 恢复中断任务前，如果这个进程组还活着，先把它终止，再开始运行。
 
    这会给第 7.8 节的 A、B 接口加一个向后兼容的参数，因此本卡负责文件要加上 `adapters/base.py`、`adapters/claude.py`、`adapters/codex.py`、`verify.py`（只限这一处改动），并修改第 5.1、7.8 节。——待用户确认
+
+4. **停止原因怎么传给 CLI**（技术问题，Claude 定稿时写进技术方案，不需要你决定）：M2 的 runner 把前台退出码（130 或 143）挂在 `State` 的动态属性 `_foreground_exit_code` 上，不存盘，也不在类型定义里（见 M2 卡审核的建议 1）。M3 改为后台运行后，定稿时统一成一种做法。
 
 ## 交接
 
