@@ -1,6 +1,6 @@
 # M1-0 真实 CLI 实测与模块接口
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m1-interface` · `/Users/xinjielin/.codex/worktrees/m1-interface/sebLand`
 - **依据**：`docs/architecture.md` 第 4、5.6、7、9、12、13 节；M0 代码（`src/sebland/`）
@@ -71,13 +71,37 @@
 
 ## 待确认
 
-- **`run` 不加 `--fg`**：M1 阶段报错并提示加 `--fg`，退出码 2；到 M3 再改为默认后台运行。这样以后加入后台运行时，不会改变已有命令的行为。——待用户确认
+- **`run` 不加 `--fg`**：M1 阶段报错并提示加 `--fg`，退出码 2；到 M3 再改为默认后台运行。这样以后加入后台运行时，不会改变已有命令的行为。——用户已确认（2026-12-09）：M1 必须显式加 `--fg`
 - 实测中发现需要修改第 5、6 节契约的，写在这里。
 
 ## 交接
 
-- **分支与提交**：
+- **分支与提交**：执行分支 `codex/m1-interface`，worktree `/Users/xinjielin/.codex/worktrees/m1-interface/sebLand`，基线 `980574f`。本卡与架构在同一提交中交付，提交说明为 `docs: record M1 CLI probes and module interfaces`；实际 SHA 见本卡所在提交。
 - **〔实测〕记录**（命令 / 版本 / 退出码 / 结论）：
+  - 本轮版本：Claude Code `2.1.341`、Codex CLI `0.174.0-alpha.17`。初始干净环境 auth status 为未登录；用户完成登录后重查为 `loggedIn=true`、退出码 0，再执行模型探测。未读取或记录令牌。
+  - 本机探测根目录（下称 P）：`/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-0-3fajzjeq`。一次性 repo 为 `P/repo`，开发客户端规定下的探测 worktree 为 `/Users/xinjielin/.codex/worktrees/m1-cli-probe-3fajzjeq/probe`；主分支初始提交为 `7219d1d9ee213bf991d77970e7d5f92cd78aa99a`。源文件和 unittest 都只在该一次性仓库。
+  - 环境只继承已有 HOME、PATH、TMPDIR、USER、LOGNAME、SHELL、LANG、LC_ALL、TERM（有值时），保持其原值；不携带外层 CODEX/CLAUDE 会话变量。schema 是第 5.6 节原 JSON，未改第 5、6 节契约。
+  - **Claude 命令**：`claude -p --permission-mode plan --output-format json --json-schema <P/schema.json 的 JSON 内容> --max-budget-usd 0.50 --max-turns 5`，cwd=`P/repo`，stdin=`P/claude-plan/prompt.md`；实际参数列表在 `P/claude-plan/command.json`。退出 **0**，耗时 **7.324s**。读取了两个文件并正确指出减法错误，直接结束，无权限拒绝，仓库保持干净。
+  - **Claude 输出**：外层 `structured_output` 为 StageResult 对象，`result` 是相同对象的 JSON 字符串；`is_error=false`、`subtype=success`、`num_turns=4`。费用字段 `total_cost_usd=0.2146628`，另有 usage/modelUsage。原始 stdout/stderr 和 summary 在 `P/claude-plan/`。本机 plan 可用，无需 dontAsk 回退或额外模型调用验证。
+  - **Codex 命令**：`codex exec - -C <探测worktree> -s workspace-write --output-schema P/schema.json -o P/codex-workspace/last.json --json`，stdin=`P/codex-workspace/prompt.md`；实际参数列表在同目录 `command.json`。退出 **0**，耗时 **33.195s**。原 schema（包括 array/null 联合类型）被接受，last.json 只有 status/summary/document/questions，与 JSONL 最终 agent 消息一致。
+  - **Codex 执行证据**：真实工具记录中测试（`/Users/xinjielin/Developer/sebLand/.venv/bin/python -m unittest -v`）1 项通过，Git status/diff 均退出 0；git add 返回 **128**，错误为主仓库 `.git/worktrees/probe/index.lock` 的 `Operation not permitted`。JSONL 未展开该组合工具调用，已从本次 probe 对应的 rollout 精确提取调用/结果到 `P/codex-workspace/git-add-evidence.json`，没有只采用 agent 自述。
+  - **独立复核**：父进程重新运行 unittest，退出 0；原 repo 工作区干净；repo 和 worktree HEAD 都仍是初始 SHA，Codex 没有 commit/push/切分支。结果在 `P/verification.json`。首次验证脚本假设所有组合工具都会出现在 JSONL command_execution 中，断言失败；改为核对本次调用的实际工具记录后通过，没有再次运行模型。
+  - **参数资料**：`codex --help`、`codex exec --help` 均退出 0，确认 trust 持久保存项目信任，approve-for-me 使用 workspace-write 和自动审批。官方非交互模式、Auto-review 与 CLI 参考链接已写在架构第 7.3 节；两个参数均不使用。本轮没有更改项目 trust、审批策略或使用绕过沙箱的参数。
+  - 一次辅助命令误用了旧形式 `codex sandbox macos --help`，返回 71（把 macos 当成待执行程序）；未用于任何实测结论，也未再次执行沙箱写入探测。
 - **需要 A 调整假 CLI 的地方**：
+  - fake_claude：`-p` 后没有位置提示词时应从 stdin 读取，不能把下一个 `--permission-mode` 当作 prompt。生产路径采用 stdin；stdout 模拟 result 封装，含 structured_output 对象、result JSON 字符串、is_error/subtype。另测仅 result、坏封装和退出 0 但逻辑错误的情况；原有六种场景保留。
+  - fake_codex：带 `--json` 时 stdout 模拟 JSONL 事件流，`-o` 指定文件保持原始 StageResult；不能让适配器从 stdout 单个 JSON 取最终结果。原有不带 --json 的单元测试便利用法可保留，补测真实生产参数路径。
+  - 两种假 CLI 日志加 cwd，并继续记录 argv/prompt；schema 文件、last.json、stdout/stderr 位置遵守 7.8。使用假费用与临时路径，不复制真实 session_id、账号或探测日志内容。
 - **架构改动摘要**：
-- **未完成 / 下一步**：
+  - 第 2 节记录已实测调用方式、Git 权限边界、两参数不使用与用户确认的 M1 --fg 行为；保留设计闸门/自动提交默认值待确认。
+  - 第 4 节加入由 C 实现的 proc.py；第 7.2、7.3 节写入真实结论；新增 7.8，固定 schema/提示词/适配器/Git/verify 的函数、类型、异常及 C 的持锁归档责任；第 9 节明确 M1 缺 --fg 退出 2。
+  - 没有修改 src、tests、依赖、角色、共同规则或其他任务卡，也没有修改第 5、6 节的数据格式与状态机。探测记录只存本机临时目录。
+- **验证**：
+  - 文档节范围检查通过：架构只变更第 2、4、7、9 节；第 5、6 节（含原 StageResult schema）与基线逐字一致，其他章节保持一致。
+  - 7.8 的六段 Python 接口片段通过 AST 语法解析，必需函数/类型/异常名称齐全；只变更本卡与 architecture.md，`git diff --check` 通过。本轮未重跑仓库 pytest（只改文档），真实探测的一项 unittest 已由子进程和父进程分别验证通过。
+  - 内部只读复核指出的进程组清理、verify 与 agent 归档边界已明确；M0 的锁/状态/事件签名已逐项对照。
+- **Claude 设计审核**：
+  - 在任务 worktree 调用真实 Claude Code，按其自动加载的系统设计角色，只读检查当前两份文档 diff，并交叉核对 M0 与 A/B/C 卡；未写文件或操作 Git。命令为同上 stdin/plan/JSON schema 形式，限额 `--max-budget-usd 1.00 --max-turns 10`，实际参数和原始输出在 `P/claude-design-review/`。
+  - 退出 **0**，耗时 **39.518s**，外层 subtype=success、is_error=false；结构化审核结果 status=done、questions=[]，结论为「审核通过，没有阻塞问题」。本次审核费用字段为 $0.4077192。
+  - 非阻塞建议中，已在架构明确只读 diffstat 的 optional-locks 和非 created 的 run 返回 4。其余关于 outcome 取值说明、目录布局耦合、正常退出后残留子进程的建议留作后续实现关注；本卡不扩充第 5、6 节、不擅自增加正常结束后的强杀策略。审核完整意见保留在本机日志中。
+- **未完成 / 下一步**：本卡交付范围已完成，待用户验收并合入 main；没有未答复的本卡待确认项。A/B 从合入后的同一个 main 提交并行开始，不能从本任务分支直接分出。C 的默认策略与真实试跑目标仍由 C 卡跟踪。本卡未合入 main，未启动 A/B 实现。

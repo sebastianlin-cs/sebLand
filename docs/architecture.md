@@ -29,8 +29,12 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 设计闸门 | 设计无问题时自动进入实现（`design_gate = "auto"`），可配置为 `"always"` | 默认值，待确认 |
 | 自动提交 | 实现完成后，在任务分支上自动提交一次 | 默认值，待确认 |
 | 合并 | 永远不自动合并，由我手动合并 | 已确认 |
+| CLI 提示词传入 | Claude `-p` 与 Codex `exec -` 均使用 stdin | 2026-12-09 已实测 |
+| Codex Git 权限 | workspace-write 中可测试和读 Git 状态，Git 暂存被沙箱拒绝；提交由 sebland 执行 | 2026-12-09 已实测 |
+| Codex 信任与审批参数 | 不使用 `--trust` 或 `--approve-for-me`，显式指定 workspace-write | 本机 help 与官方文档已核对 |
+| M1 前台入口 | `run ID` 必须带 `--fg`；缺少时提示后台将在 M3 提供并退出 2 | 用户已确认（2026-12-09） |
 
-本机环境（2026-12-09 核实）：Claude Code 2.1.341，Codex CLI 0.174.0-alpha，uv 0.12.23（含 Python 3.11–3.13），git；**没有 tmux 和 Homebrew**，不得依赖它们。
+本机环境（2026-12-09 核实）：Claude Code 2.1.341，Codex CLI 0.174.0-alpha.17，uv 0.12.23（含 Python 3.11–3.13），git；**没有 tmux 和 Homebrew**，不得依赖它们。
 
 ## 3. 总体结构
 
@@ -76,6 +80,7 @@ sebLand/
       codex.py
     gitops.py             # worktree、提交、diffstat
     verify.py             # 执行验收命令
+    proc.py               # M1-C 提取的进程组终止 helper（只依赖标准库）
     runner.py             # 阶段循环
     background.py         # 后台启动、pid、stop
   tests/
@@ -254,15 +259,20 @@ stateDiagram-v2
 
 ```python
 def run_task(task_id):
-    with task_lock(task_id):             # 拿不到锁 → 退出码 4「任务正在运行」
-        st = load_state(task_id)
+    task_dir = get_paths().task(task_id)
+    with task_lock(task_dir) as lock:    # 拿不到锁 → 退出码 4「任务正在运行」
+        st = load_state(task_dir)
+        if st.status != "created":      # run 只接受 created；恢复命令属于 M2
+            raise ValueError("当前状态不允许 run")  # CLI 返回 4，不改变状态
+        st = transition(st, "running", stage="design")
+        save_state(task_dir, st, lock)
         while st.status == "running":
             result = STAGES[st.stage].execute(st)   # 内部记录 runs/<stage>-<n>
-            st = transition(st, result)             # 第 6 节的表
-            save_state(st)
+            st = handle_result(st, result)          # runner 内部按第 6、7.8 节调用 transition
+            save_state(task_dir, st, lock)
 ```
 
-每个阶段的 execute：建 `runs/<stage>-<n>/`，生成 prompt 并保存为 `prompt.md`，调用 CLI（带超时），保存 stdout/stderr，解析出 StageResult 存为 `output.json`，然后把 `document` 写成 `design.md` 或 `result.md`。
+以上为流程伪代码，`STAGES` / `handle_result` 是 runner 内部组织方式，不新增跨模块公共接口。design/implement 建 `runs/<stage>-<n>/`，保存 prompt.md，调用 CLI 并保存 stdout/stderr，解析 StageResult 为 output.json，再把 document 写成 design.md/result.md。verify 调用第 7.8 节的 run_verify，记录验收运行元信息、verify.log 和 state.verify，不伪造 agent prompt 或 StageResult。
 
 ### 7.2 design（Claude）
 
@@ -270,15 +280,18 @@ def run_task(task_id):
 - 命令：
 
 ```sh
-claude -p "$(cat runs/design-N/prompt.md)" \
+claude -p \
   --permission-mode plan \
   --output-format json \
   --json-schema "$(cat stage_result.schema.json)" \
-  --add-dir "$SEBLAND_HOME/tasks/<ID>"
+  --add-dir "$SEBLAND_HOME/tasks/<ID>" \
+  < runs/design-N/prompt.md
 ```
 
-- 〔实测〕`--output-format json` 返回的外层 JSON 中，结构化结果放在哪个字段（预期是 `structured_output`，否则在 `result` 里是字符串）。适配器两种都要兼容，并把实测结论写进交接记录。
-- 〔实测〕`plan` 模式在 `-p` 下能否正常读取仓库并直接结束输出。如果它停下来等待批准，就改用 `--permission-mode dontAsk` 加上 `--allowedTools "Read Grep Glob"`。
+- **已实测（2.1.341）**：stdin 可以传入提示词；`plan` + `-p` 读取了探测仓库的两个文件并直接结束，退出码 0，无权限拒绝，无仓库改动。本机采用 plan，无需回退。后续版本若实测确需回退，使用 `dontAsk` 加 `--allowedTools "Read Grep Glob"` 的只读方案并记录原因。
+- **已实测**：外层同时有对象 `structured_output` 和字符串 `result`，后者能解析为相同的 StageResult。优先读取 `structured_output`；其缺失或为 null 时才 JSON 解码 `result`。封装或字段类型不符按坏输出处理。
+- 外层本次为 `is_error=false`、`subtype="success"`；非零进程退出、`is_error=true` 或 `subtype` 以 `error` 开头时按调用失败处理，不把业务成功仅等同于退出码 0。未知非 success subtype 按坏输出处理。
+- 可用费用字段为 `total_cost_usd`，另有 `usage` 和 `modelUsage`；只保存在原始日志中，本轮不扩充 state.json。一次最小探测用量为 $0.2146628，不能外推为每次任务的固定费用。
 - 可选配置：`model`、`max_budget_usd`（对应 `--max-budget-usd`）。
 
 ### 7.3 implement（Codex）
@@ -305,9 +318,10 @@ codex exec - \
 
    提示词从 stdin 传入，避免过长的命令行参数。`last.json` 就是 StageResult。
 
-3. 〔实测〕在 workspace-write 沙箱里，Codex 能否在 worktree 中正常运行测试命令。worktree 的 `.git` 是指向主仓库的文件，沙箱可能挡住对主仓库 `.git` 的写入。所以**提交由 sebland 来做**，提示词里明确要求 Codex 不要执行 `git commit`。如果连 `git status` 都被挡住，再评估是否需要 `--add-dir <repo>/.git`。
-4. 〔实测〕`--trust` 和 `--approve-for-me` 的含义；没确认之前不要使用。
-5. 完成后自动提交（`auto_commit = true` 时）：
+3. **已实测（0.174.0-alpha.17）**：第 5.6 节 schema（含 `["array", "null"]`）被接受；`last.json` 是原始 StageResult 四字段对象，与最终 agent 消息相同。`--json` 的 stdout 是 JSONL 事件流，不整体解码为 StageResult。
+4. **已实测**：在专属 worktree 中修复了一个 Python 函数并运行 unittest（1 项通过），`git status`、`git diff` 均成功；`git add -- calc.py` 返回 128，因主仓库 `.git/worktrees/.../index.lock` 的创建被沙箱拒绝。该结果已核对实际工具调用记录，不仅采用 agent 自述。**提交由 sebland 来做**；不额外授予 `.git` 写权限，提示词继续禁止 Codex commit/push/切分支。
+5. 本机 `exec --help` 与官方资料确认：`--trust` 会持久保存项目信任（含项目 MCP，`--ephemeral` 也不撤销）；`--approve-for-me` 将审批交自动 reviewer 并使用 workspace-write。两者本项目都不使用。官方滚动版参考还标明后者与显式 `--sandbox` 冲突；未通过实际启用这些参数验证冲突，不改变信任或审批配置。来源：[非交互模式](https://learn.chatgpt.com/docs/non-interactive-mode)、[Auto-review](https://learn.chatgpt.com/docs/sandboxing/auto-review)、[CLI 参考](https://learn.chatgpt.com/docs/developer-commands?surface=cli)（2026-12-09 查阅）。
+6. 完成后自动提交（`auto_commit = true` 时）：
 
 ```sh
 git -C <worktree> add -A
@@ -345,6 +359,194 @@ git -C <worktree> diff --cached --quiet || git -C <worktree> commit -m "sebland:
 - 子进程用 `subprocess.Popen(..., start_new_session=True)` 启动。超时或 stop 时先对进程组发 `SIGTERM`，10 秒后仍未退出再发 `SIGKILL`。
 - 默认超时：claude 1800 秒，codex 3600 秒，verify 600 秒，都可在配置中修改。
 
+### 7.8 模块接口
+
+本节供 M1-A、B 独立实现、M1-C 集成。参数名、返回字段和异常名以本节为准；路径参数均为绝对 `pathlib.Path`。A/B 使用 M0 的配置数据类，不修改 M0 的 State、锁或配置格式。这里定义的是后续实现接口，本卡不创建这些 Python 模块。
+
+#### A：schema 与提示词
+
+类型放在 `schema.py`，避免 schema 与 adapters 互相导入；`adapters/base.py` 导入并重导出同一 `StageResult`，不另定义副本。
+
+```python
+# schema.py
+from dataclasses import dataclass
+from typing import Literal
+
+@dataclass(frozen=True)
+class Question:
+    id: str
+    question: str
+    options: list[str] | None
+    default: str | None
+
+@dataclass(frozen=True)
+class StageResult:
+    status: Literal["done", "needs_input", "blocked"]
+    summary: str
+    document: str
+    questions: list[Question]
+
+class BadOutputError(ValueError):
+    pass
+
+STAGE_RESULT_SCHEMA: dict  # 与第 5.6 节完全相同的 JSON Schema
+
+def validate_stage_result(value: object) -> StageResult: ...
+```
+
+`validate_stage_result()` 接收已 JSON 解码的值，严格检查第 5.6 节规定的字段、类型、枚举、额外字段、问题结构及 needs_input 非空问题约束；错误抛 `BadOutputError`，不隐式转换类型。字符串原样保留。两个适配器的 JSON 解码/封装错误、缺少或无法读取 last.json 也统一转换为 `BadOutputError`，消息保留具体原因。
+
+```python
+# prompts.py
+from pathlib import Path
+
+def render_design_prompt(
+    *, task_text: str, repo: Path, answers_text: str = ""
+) -> str: ...
+
+def render_implement_prompt(
+    *, task_text: str, design_text: str,
+    accept: str, answers_text: str = ""
+) -> str: ...
+```
+
+`task_text` 是完整 task.md 文本，`design_text`、`answers_text` 是对应文件全文。按第 10 节使用 `string.Template`，一次替换，不对输入正文作二次模板解释或换行规范化；无回答时不输出回答段。
+
+#### A：进程调用与适配器
+
+```python
+# adapters/base.py
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+from sebland.config import Config
+from sebland.schema import StageResult
+
+@dataclass(frozen=True)
+class CLIResult:
+    returncode: int
+    duration_s: float
+    stdout_path: Path
+    stderr_path: Path
+
+class CLIExitError(RuntimeError):
+    def __init__(self, message: str, *, returncode: int | None): ...
+
+class CLITimeoutError(TimeoutError):
+    pass
+
+def run_cli(
+    argv: Sequence[str], *, cwd: Path, stdin_text: str,
+    run_dir: Path, timeout_s: float
+) -> CLIResult: ...
+
+class Adapter(Protocol):
+    def run(
+        self, *, cwd: Path, prompt: str,
+        run_dir: Path, config: Config
+    ) -> StageResult: ...
+```
+
+- `run_dir` 由 C 先创建。`run_cli()` 以参数列表启动进程、`start_new_session=True`，从 stdin 传文本，写 `run_dir/stdout.log` 和 `stderr.log`，用单调时钟计算耗时；不分配运行编号、不写 output.json 或全局状态。
+- 正常结束（包括非零退出）返回 `CLIResult`；启动失败抛 `CLIExitError(returncode=None)`，超时完成第 7.7 节的进程组终止后抛 `CLITimeoutError`。适配器把非零退出或 Claude 明确的逻辑错误封装转换为 `CLIExitError`，该异常公开 `.returncode`，保留真实退出码（逻辑错误可能为 0），`str(exc)` 为可读原因。所有错误保留已产生的日志；C 自行测量整个阶段耗时。
+- `claude.py` 导出无构造参数的 `ClaudeAdapter`，`codex.py` 导出无构造参数的 `CodexAdapter`，均实现上述 `run()`。接收完整 M0 `Config`，各自取 `.claude` / `.codex`；不把协议参数收窄成不同的配置子类。
+- 适配器按「非零进程退出 → Claude 明确的逻辑错误封装 → 提取结构化结果 → schema 校验」顺序处理，避免失败输出缺少结果字段时误报 bad_output。
+- Claude 按第 7.2 节用 stdin、plan、JSON schema 和任务目录访问参数调用；任务目录是 C 传入 `run_dir` 的两级父目录（`tasks/ID/runs/design-N` → `tasks/ID`）。Codex 按第 7.3 节用 cwd 作为 `-C`，把 schema 写到 `run_dir/schema.json`，最终结果从 `run_dir/last.json` 读取。两者返回经过校验的 StageResult。
+- 可选 model、Claude 预算、extra_args、timeout 取现有配置。真实探测使用了保留 HOME/PATH 等登录所需值的干净环境，剔除了外层 agent 的会话变量；生产调用也应避免携带外层会话标记，同时保留正常认证、配置与测试所需的 `SEBLAND_FAKE_*` 环境。不得把本机探测 Python 路径、日志目录或账号信息写死到实现中。
+
+#### B：worktree、提交与 diffstat
+
+```python
+# gitops.py
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+class GitError(RuntimeError):
+    pass
+
+@dataclass(frozen=True)
+class WorktreeInfo:
+    base_sha: str
+    path: Path
+    branch: str
+
+def ensure_worktree(
+    *, repo: Path, base: str, task_id: str,
+    path: Path, base_sha: str | None = None
+) -> WorktreeInfo: ...
+
+@dataclass(frozen=True)
+class CommitResult:
+    status: Literal["committed", "no_changes", "disabled"]
+    commit_sha: str | None
+    diffstat: str | None
+
+def commit_changes(
+    *, worktree: Path, message: str, enabled: bool
+) -> CommitResult: ...
+
+def diffstat(*, worktree: Path, base_sha: str) -> str: ...
+```
+
+- 首次调用 `ensure_worktree()` 时 base_sha 为 None，只解析一次 base 到提交 SHA，按第 7.3 节建分支/worktree 并返回；C 保存返回的 base_sha、path、branch。复用时 C 必须传已保存的 base_sha，验证注册仓库、规范化路径、分支及基线祖先关系，仍返回原始基线；不因 base 分支移动重新取值。存在的 worktree 若缺少可确认的原始 base_sha，或分支/路径不匹配，抛 `GitError`，不猜测、不清理或回滚。
+- `commit_changes(enabled=False)` 不暂存、不提交，返回 `disabled/None/None`。启用且无改动返回 `no_changes/None/""`；有改动则在任务 worktree 内暂存并提交一次，返回 `committed/新SHA/本轮提交diffstat`。只沿用用户身份，失败抛 `GitError`；测试身份只用于临时测试仓库。
+- `diffstat()` 是只读查询，比较当前 worktree 与原始 base_sha，包含已提交、未提交的跟踪文件变化，并列出未跟踪文件；只有两者都无变化才返回空字符串。查询使用 Git 的 `--no-optional-locks`，不借查询刷新 index；未跟踪文件可通过 `git ls-files --others --exclude-standard -z` 获取。C 的 show 可据此显示「无代码改动」，不能把 `disabled` 误当没有改动，也不需要给 state.json 新增字段。
+- Git 异常的可读消息含操作、实际退出码与 stderr；B 不读写 state/events，不依赖 A 的代码。
+
+#### B：验收
+
+```python
+# verify.py
+from dataclasses import dataclass
+from pathlib import Path
+
+@dataclass(frozen=True)
+class VerifyResult:
+    exit_code: int
+    duration_s: float
+    log_path: Path
+
+def run_verify(
+    *, worktree: Path, accept: str,
+    log_path: Path, timeout_s: float
+) -> VerifyResult: ...
+```
+
+调用 `/bin/sh -c <accept>`，在 worktree 中写指定日志，内容遵循第 7.4 节。成功、非零退出和超时都返回 VerifyResult；超时完成进程组清理后返回 124，不抛 A 的超时异常。无法启动进程或写验收日志的系统错误保留为 `OSError`，由 C 记录执行失败；B 不依赖 A 的异常类型。
+
+#### C：归档、异常映射与公共超时 helper
+
+只有 C 分配 `runs/<stage>-N`；design/implement 先写 prompt.md，再调用 A，A 在指定运行目录写原始输出，C 不重复复制日志。C 将校验后的 StageResult 用 `dataclasses.asdict()` 写为 output.json，把 document 原文写为 design.md/result.md，把 Question 转为字典列表后赋给 `pending_questions`。verify 使用 B 的 VerifyResult、verify.log 和 state.verify，归档边界见第 7.1 节。
+
+C 全程持有同一把 `TaskLock`，调用 M0 的 `save_state(task_dir, state, lock)`、`append_event(task_dir, event_type, data, lock)`，不重复取锁。异常对应如下；这里不改变第 5、6 节的数据格式或状态机：
+
+| 结果 / 异常 | C 的处理 |
+| --- | --- |
+| CLIExitError | failed，error.kind=`exit`，runs.exit_code 保留 `.returncode` |
+| CLITimeoutError | failed，error.kind=`timeout`；无可用正常退出码时 runs.exit_code 为 null |
+| BadOutputError | failed，error.kind=`bad_output` |
+| GitError | failed，error.kind=`git` |
+| A/B 的进程启动或日志 I/O 系统错误 | failed，error.kind=`exit`，message 说明实际操作与原因 |
+| 合法 StageResult 为 blocked | failed，error.kind=`exit`（逻辑执行失败），message 原样取 summary；真实进程可为 0，outcome=`blocked`，不能误标 bad_output |
+| VerifyResult 为非零或 124 | review，写 verify.exit_code/duration_s，不因此标 failed |
+
+所有 failed 分支补齐已有 error.stage、message、run；不新增 error.kind。needs_input 与设计闸门按第 6 节停止，不自动提交或继续 verify；交互/恢复命令仍留 M2。
+
+A 的 run_cli 与 B 的 run_verify 在并行阶段各自实现第 7.7 节的清理。M1-C 集成时提取到只依赖标准库的 `proc.py`，A/B 对外接口不变：
+
+```python
+# proc.py（M1-C 新建）
+from subprocess import Popen
+
+def terminate_process_group(process: Popen, *, grace_s: float = 10.0) -> None: ...
+```
+
+helper 使用 `pgid=process.pid`（调用方以 start_new_session 启动），对组发送 SIGTERM，宽限期后对仍存活的组发送 SIGKILL，最终回收父进程；父进程先退出也不能跳过仍存活子进程的清理，ProcessLookupError 视为组已消失。不反向导入 A/B、runner 或状态层。
+
+**M1 前台行为（用户已确认）**：`run ID` 未带 `--fg` 时输出「后台运行将在 M3 提供，请加 --fg」，退出码 2，不改状态、不启动进程；M3 再提供默认后台。设计闸门和自动提交的默认策略仍按第 2、15 节保留待确认，测试显式设置，不将本条确认扩展为默认策略确认。
+
 ## 8. 并发、锁与后台运行
 
 - **锁**：`tasks/<ID>/.lock`，用 `fcntl.flock(LOCK_EX | LOCK_NB)`。runner 在整个运行期间持锁；`answer`、`approve`、`retry`、`accept`、`reject`、`clean` 修改状态前也要拿锁，拿不到就返回退出码 4「任务正在运行」。进程崩溃时 flock 会随之自动释放，不会留下死锁。
@@ -369,7 +571,7 @@ subprocess.Popen(
 | `new` | `--repo PATH` `[--title T] [--accept CMD] [--base B] [--no-edit]` | 分配编号、生成 task.md 和 state.json；若设置了 `$EDITOR` 且在终端中，就打开编辑器；输出编号 |
 | `ls` | `[--all]` | 默认隐藏 accepted 和 rejected。按更新时间倒序，每行：编号、状态、阶段、问题数、更新时间、标题 |
 | `show` | `ID` | 标题、仓库、分支、状态和阶段、错误、待答问题、验收结果、产物路径、最近三次运行 |
-| `run` | `ID [--fg]` | 校验 task.md → 启动 runner |
+| `run` | `ID [--fg]` | 校验 task.md → 启动 runner；M1 必须显式带 `--fg`，否则提示后台将在 M3 提供并退出 2；M3 才默认后台 |
 | `logs` | `ID [-f]` | 输出当前运行的 stdout；`-f` 持续跟随 |
 | `answer` | `ID [QID TEXT] [--no-run]` | 见 7.5 |
 | `approve` | `ID [--no-run]` | 仅用于设计闸门 |
