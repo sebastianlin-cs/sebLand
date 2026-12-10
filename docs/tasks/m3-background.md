@@ -62,7 +62,12 @@
    - `retry --from S`：把「中断」也当作允许的起点。
 
    需要修改第 7.6 节。——待用户确认
-3. **runner 被 kill -9 后残留的子进程**：runner 被强制结束时，CLI 子进程在自己的会话里，可能还在运行，并继续修改 worktree。建议：恢复中断任务前，读取 M2 写下的 `runner.pid` 中的 `child_pgid`（M2「待确认」第 4 条），如果这个进程组还活着，先把它终止，再开始运行；`runner.pid` 在中断时不会被删除，正好留作这个用途。——待用户确认
+3. **runner 被 kill -9 后残留的子进程**：runner 被强制结束时来不及清理，CLI 子进程在自己的会话里，可能还在运行，并继续修改 worktree。要清理就得知道子进程的进程组号，但它只在 `run_cli()` / `run_verify()` 内部。建议：
+   - 给 `run_cli()`、`run_verify()` 和 `Adapter.run()` 各加一个可选关键字参数 `on_spawn: Callable[[int], None] | None = None`，子进程启动后用它的进程组号调用一次。默认 `None`，已有调用方不受影响；
+   - runner 用它把 `child_pgid` 写进 `runner.pid`（M2 写的 JSON 里加一个字段）；`runner.pid` 在中断时不会被删除，正好留作这个用途；
+   - 恢复中断任务前，如果这个进程组还活着，先把它终止，再开始运行。
+
+   这会给第 7.8 节的 A、B 接口加一个向后兼容的参数，因此本卡负责文件要加上 `adapters/base.py`、`adapters/claude.py`、`adapters/codex.py`、`verify.py`（只限这一处改动），并修改第 5.1、7.8 节。——待用户确认
 
 ## 交接
 

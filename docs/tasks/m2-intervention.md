@@ -35,7 +35,7 @@
 - **--reset**：执行 `git reset --hard <base_sha>` 前要求输入 `y` 确认；非终端环境的处理见「待确认」。
 - **stop**：方式见「待确认」第 4 条。stop 命令本身不写 state，由持锁的 runner 写入 `failed`（`kind = "stopped"`）和 `stopped` 事件后退出。
 - **accept / reject**：只在 review 时可用，只改状态，然后输出一条合并提示（例如 `git -C <repo> merge sebland/<ID>`），不执行合并。
-- **clean**：只在 accepted 或 rejected 时可用。删除 worktree，保留分支，把 `state.worktree` 置为 `null`，记录 `cleaned` 事件。
+- **clean**：只在 accepted 或 rejected 时可用。删除 worktree，保留分支，把 `state.worktree` 置为 `null`，记录 `cleaned` 事件。清理之后，`show` 不能再调用第 7.8 节的 `diffstat()`（worktree 已经不在了，会抛 `GitError`），改为显示「worktree 已清理」。
 - **失败分类**：M1-C 已经把异常转换成 `error.kind`，本卡补全测试，覆盖 claude 和 codex 两个阶段各自的 fail、timeout、bad_json。
 - 「中断」识别、后台运行、`logs` 属于 M3，本卡不做。
 
@@ -68,12 +68,12 @@
 
 1. **accept / reject / clean 归属**：第 9 节定义了这三个命令，但第 13 节的里程碑表没有把它们列进任何里程碑。建议归入 M2，因为没有它们，任务停在 review 就无法结束。——待用户确认
 2. **M2 中 answer / approve / retry 之后怎么继续运行**：第 7.5 节写的是「自动在后台运行」，但后台运行要到 M3 才有。建议 M2 先在前台接着运行（效果等同 `run --fg`），到 M3 再改为默认后台。`--no-run` 的含义不变。——待用户确认
-3. **`--no-run` 之后怎么启动**：这时状态已经是 running，但没有 runner 在运行；按现在的状态机，`run` 只接受 created。建议让 `run` 同时接受「running 且锁空闲」的任务，从当前阶段继续。这也正好是 M3「中断」恢复的入口。需要修改第 6 节转移表和第 9 节 `run` 一行。——待用户确认
-4. **stop 的实现方式**：第 7.7 节只写了「对进程组发信号」。但 runner 在前台运行时不是进程组的首进程，而 CLI 子进程又各自在独立的会话里，stop 命令既拿不到锁，也不知道该杀哪个进程组。建议：
-   - runner 启动后（前台、后台都一样）写入 `runner.pid`，退出时删除。内容改为 JSON：`{"pid": runner 进程号, "child_pgid": 当前子进程的进程组号或 null}`，每次启动或结束子进程时更新；
+3. **`--no-run` 之后怎么启动**：这时状态已经是 running，但没有 runner 在运行；按现在的状态机（以及第 7.1 节 M1 的写法），`run` 只接受 created。建议让 `run` 同时接受「running 且锁空闲」的任务，从当前阶段继续。这也正好是 M3「中断」恢复的入口。需要修改第 6 节转移表和第 9 节 `run` 一行。——待用户确认
+4. **stop 的实现方式**：第 7.7 节只写了「对进程组发信号」。但 stop 命令拿不到锁，也不知道当前子进程是谁，子进程的 Popen 对象在 A、B 的 `run_cli()` / `run_verify()` 内部，runner 也拿不到。建议：
+   - runner 启动后（前台、后台都一样）写入 `runner.pid`（JSON：`{"pid": runner 进程号}`），正常退出时删除；
    - `stop` 向 runner 发 `SIGTERM`；
-   - runner 收到后终止当前子进程组（先 SIGTERM，10 秒后 SIGKILL，用 `proc.py`），然后写 `failed / stopped` 并退出；
-   - `stop` 最多等 15 秒。runner 仍未退出时，对 runner 和 `child_pgid` 都发 `SIGKILL`。这时状态停在 running、锁已空闲，显示为「中断」（M3）。
+   - runner 的 SIGTERM 处理函数抛出一个停止异常。这个异常会打断正在等待的 `run_cli()` / `run_verify()`，由它们按第 7.8 节「被异常中断时先终止进程组」清理子进程（这条行为依赖 M1-0 补审必须改第 1 条，应在 M1 中已经实现）。runner 捕获后写 `failed / stopped` 并退出，处理方式与 M1-C 的 Ctrl-C 相同；
+   - `stop` 最多等 15 秒。runner 仍未退出时，对 runner 发 `SIGKILL`，并提示「子进程可能残留」。这时状态停在 running、锁已空闲，显示为「中断」，残留进程由 M3 处理。
 
    需要修改第 5.1、7.7、8 节。——待用户确认
 5. **非终端环境下的 `retry --reset`**：没法交互确认，建议直接拒绝，退出码 2，提示到终端里执行。这样不需要新增 `--yes` 参数。——待用户确认

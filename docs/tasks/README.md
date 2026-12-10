@@ -51,7 +51,7 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 依次对 Codex 说：
 
 1. 「读 `docs/tasks/m1-0-interface-review.md`，按卡开始。」
-2. M1-0 合入后，分别在两个 Codex 会话里说：「读 `docs/tasks/m1-a-adapters.md`，按卡开始。」「读 `docs/tasks/m1-b-git-verify.md`，按卡开始。」
+2. M1-0 合入、且补审的两条必须改已写进第 7.8 节（已在 `claude/m1-0-review` 分支写好，须先合入 main）后，分别在两个 Codex 会话里说：「读 `docs/tasks/m1-a-adapters.md`，按卡开始。」「读 `docs/tasks/m1-b-git-verify.md`，按卡开始。」
 3. A、B 都合入后：「读 `docs/tasks/m1-c-integration.md`，按卡开始。」
 
 ## M1 之后

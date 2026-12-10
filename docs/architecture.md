@@ -32,6 +32,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | CLI 提示词传入 | Claude `-p` 与 Codex `exec -` 均使用 stdin | 2026-12-09 已实测 |
 | Codex Git 权限 | workspace-write 中可测试和读 Git 状态，Git 暂存被沙箱拒绝；提交由 sebland 执行 | 2026-12-09 已实测 |
 | Codex 信任与审批参数 | 不使用 `--trust` 或 `--approve-for-me`，显式指定 workspace-write | 本机 help 与官方文档已核对 |
+| 子进程被打断 | `run_cli()`、`run_verify()` 等待期间被任何异常打断时，先终止整个进程组再重新抛出 | 用户已确认（2026-12-09） |
+| agent CLI 的环境变量 | 白名单：基本变量 + `SEBLAND_FAKE_*` + 配置 `env_passthrough`；不继承外层 agent 会话的变量 | 用户已确认（2026-12-09） |
 | M1 前台入口 | `run ID` 必须带 `--fg`；缺少时提示后台将在 M3 提供并退出 2 | 用户已确认（2026-12-09） |
 
 本机环境（2026-12-09 核实）：Claude Code 2.1.341，Codex CLI 0.174.0-alpha.17，uv 0.12.23（含 Python 3.11–3.13），git；**没有 tmux 和 Homebrew**，不得依赖它们。
@@ -357,11 +359,12 @@ git -C <worktree> diff --cached --quiet || git -C <worktree> commit -m "sebland:
 ### 7.7 超时与取消
 
 - 子进程用 `subprocess.Popen(..., start_new_session=True)` 启动。超时或 stop 时先对进程组发 `SIGTERM`，10 秒后仍未退出再发 `SIGKILL`。
+- 子进程在独立会话里，收不到终端的 Ctrl-C。所以等待子进程期间如果被任何异常打断（包括 `KeyboardInterrupt` 和 M2 stop 使用的停止异常），都要先按上一条终止整个进程组，再把原异常重新抛出（`try/except BaseException: 清理; raise`）。
 - 默认超时：claude 1800 秒，codex 3600 秒，verify 600 秒，都可在配置中修改。
 
 ### 7.8 模块接口
 
-本节供 M1-A、B 独立实现、M1-C 集成。参数名、返回字段和异常名以本节为准；路径参数均为绝对 `pathlib.Path`。A/B 使用 M0 的配置数据类，不修改 M0 的 State、锁或配置格式。这里定义的是后续实现接口，本卡不创建这些 Python 模块。
+本节供 M1-A、B 独立实现、M1-C 集成。参数名、返回字段和异常名以本节为准；路径参数均为绝对 `pathlib.Path`。A/B 使用 M0 的配置数据类，不修改 M0 的 State 或锁；配置格式只增加下文的 `env_passthrough` 一项（由 A 实现）。
 
 #### A：schema 与提示词
 
@@ -416,7 +419,7 @@ def render_implement_prompt(
 
 ```python
 # adapters/base.py
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -436,9 +439,18 @@ class CLIExitError(RuntimeError):
 class CLITimeoutError(TimeoutError):
     pass
 
+AGENT_ENV_ALLOWLIST: tuple[str, ...] = (
+    "HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "TERM",
+    "CODEX_HOME", "CLAUDE_CONFIG_DIR",   # CLI 自己的配置目录，不是会话标记
+)  # 另外放行所有 LC_* 和 SEBLAND_FAKE_* 开头的变量
+
+def build_agent_env(
+    passthrough: Sequence[str], *, source: Mapping[str, str] | None = None
+) -> dict[str, str]: ...
+
 def run_cli(
     argv: Sequence[str], *, cwd: Path, stdin_text: str,
-    run_dir: Path, timeout_s: float
+    run_dir: Path, timeout_s: float, env: Mapping[str, str]
 ) -> CLIResult: ...
 
 class Adapter(Protocol):
@@ -449,11 +461,12 @@ class Adapter(Protocol):
 ```
 
 - `run_dir` 由 C 先创建。`run_cli()` 以参数列表启动进程、`start_new_session=True`，从 stdin 传文本，写 `run_dir/stdout.log` 和 `stderr.log`，用单调时钟计算耗时；不分配运行编号、不写 output.json 或全局状态。
-- 正常结束（包括非零退出）返回 `CLIResult`；启动失败抛 `CLIExitError(returncode=None)`，超时完成第 7.7 节的进程组终止后抛 `CLITimeoutError`。适配器把非零退出或 Claude 明确的逻辑错误封装转换为 `CLIExitError`，该异常公开 `.returncode`，保留真实退出码（逻辑错误可能为 0），`str(exc)` 为可读原因。所有错误保留已产生的日志；C 自行测量整个阶段耗时。
+- 正常结束（包括非零退出）返回 `CLIResult`；启动失败抛 `CLIExitError(returncode=None)`，超时完成第 7.7 节的进程组终止后抛 `CLITimeoutError`。等待期间被其他任何异常打断（包括 `KeyboardInterrupt`）时，按第 7.7 节终止进程组后原样重新抛出，不转换成上面两种异常。适配器把非零退出或 Claude 明确的逻辑错误封装转换为 `CLIExitError`，该异常公开 `.returncode`，保留真实退出码（逻辑错误可能为 0），`str(exc)` 为可读原因。所有错误保留已产生的日志；C 自行测量整个阶段耗时。
 - `claude.py` 导出无构造参数的 `ClaudeAdapter`，`codex.py` 导出无构造参数的 `CodexAdapter`，均实现上述 `run()`。接收完整 M0 `Config`，各自取 `.claude` / `.codex`；不把协议参数收窄成不同的配置子类。
 - 适配器按「非零进程退出 → Claude 明确的逻辑错误封装 → 提取结构化结果 → schema 校验」顺序处理，避免失败输出缺少结果字段时误报 bad_output。
 - Claude 按第 7.2 节用 stdin、plan、JSON schema 和任务目录访问参数调用；任务目录是 C 传入 `run_dir` 的两级父目录（`tasks/ID/runs/design-N` → `tasks/ID`）。Codex 按第 7.3 节用 cwd 作为 `-C`，把 schema 写到 `run_dir/schema.json`，最终结果从 `run_dir/last.json` 读取。两者返回经过校验的 StageResult。
-- 可选 model、Claude 预算、extra_args、timeout 取现有配置。真实探测使用了保留 HOME/PATH 等登录所需值的干净环境，剔除了外层 agent 的会话变量；生产调用也应避免携带外层会话标记，同时保留正常认证、配置与测试所需的 `SEBLAND_FAKE_*` 环境。不得把本机探测 Python 路径、日志目录或账号信息写死到实现中。
+- 可选 model、Claude 预算、extra_args、timeout 取现有配置。不得把本机探测 Python 路径、日志目录或账号信息写死到实现中。
+- **环境变量（白名单）**：`run_cli()` 只用调用方传入的 `env` 启动子进程，不再合并 `os.environ`。两个适配器一律传 `build_agent_env(config.<agent>.env_passthrough)`。`build_agent_env()` 从 `source`（默认 `os.environ`）中只取：`AGENT_ENV_ALLOWLIST` 中的变量、所有 `LC_*`、所有 `SEBLAND_FAKE_*`，以及 `passthrough` 中列出的变量名；`source` 里没有的就跳过。这与 M1-0 实测用的环境一致。外层 agent 会话的变量（例如 `CLAUDECODE`、`CLAUDE_CODE_*`、`ANTHROPIC_BASE_URL`、`CODEX_*`）因此不会被继承；`CODEX_HOME`、`CLAUDE_CONFIG_DIR` 是两个 CLI 自己的配置目录，默认放行。用户确实需要的其他变量（例如代理、`ANTHROPIC_API_KEY`）写进配置的 `env_passthrough`。
 
 #### B：worktree、提交与 diffstat
 
@@ -514,7 +527,7 @@ def run_verify(
 ) -> VerifyResult: ...
 ```
 
-调用 `/bin/sh -c <accept>`，在 worktree 中写指定日志，内容遵循第 7.4 节。成功、非零退出和超时都返回 VerifyResult；超时完成进程组清理后返回 124，不抛 A 的超时异常。无法启动进程或写验收日志的系统错误保留为 `OSError`，由 C 记录执行失败；B 不依赖 A 的异常类型。
+调用 `/bin/sh -c <accept>`，在 worktree 中写指定日志，内容遵循第 7.4 节。成功、非零退出和超时都返回 VerifyResult；超时完成进程组清理后返回 124，不抛 A 的超时异常。等待期间被其他任何异常打断（包括 `KeyboardInterrupt`）时，按第 7.7 节终止进程组后原样重新抛出。验收命令继承 sebland 的完整环境（不用白名单），因为它是用户自己的测试命令。无法启动进程或写验收日志的系统错误保留为 `OSError`，由 C 记录执行失败；B 不依赖 A 的异常类型。
 
 #### C：归档、异常映射与公共超时 helper
 
@@ -534,7 +547,7 @@ C 全程持有同一把 `TaskLock`，调用 M0 的 `save_state(task_dir, state, 
 
 所有 failed 分支补齐已有 error.stage、message、run；不新增 error.kind。needs_input 与设计闸门按第 6 节停止，不自动提交或继续 verify；交互/恢复命令仍留 M2。
 
-A 的 run_cli 与 B 的 run_verify 在并行阶段各自实现第 7.7 节的清理。M1-C 集成时提取到只依赖标准库的 `proc.py`，A/B 对外接口不变：
+A 的 run_cli 与 B 的 run_verify 在并行阶段各自实现第 7.7 节的清理（超时和被异常打断两种情况）。M1-C 集成时提取到只依赖标准库的 `proc.py`，A/B 对外接口不变：
 
 ```python
 # proc.py（M1-C 新建）
@@ -642,12 +655,14 @@ model = ""              # 空字符串 = 使用 CLI 默认模型
 timeout_s = 1800
 max_budget_usd = 0      # 0 = 不传该参数
 extra_args = []
+env_passthrough = []    # 除白名单外还要传给 CLI 的环境变量名（第 7.8 节）
 
 [codex]
 bin = "codex"
 model = ""
 timeout_s = 3600
 extra_args = []
+env_passthrough = []
 
 [verify]
 timeout_s = 600

@@ -56,9 +56,40 @@
 
 ## 待确认
 
-- **默认策略**：保留现有配置行为。按本轮授权，自动测试和试跑都显式设置 `auto` 与 `true`。额外覆盖设计闸门和关闭自动提交。
-- **真实试跑目标**：按本轮授权选择新建的一次性 Python Git 仓库，使用真实 Claude 和 Codex。目标为修复加法实现，独立验收使用 unittest，仓库与验收命令见交接。
+- **默认策略**：第 2 节的默认值仍待确认，现有配置行为保持。按上一轮授权，自动测试和试跑都显式设置 `auto` 与 `true`，并额外覆盖设计闸门和关闭自动提交。
+- **真实试跑目标**：上一轮按用户授权选择新建的一次性 Python Git 仓库，使用真实 Claude 和 Codex。试跑目标为修复 `calc.add`，验收使用 unittest。仓库与验收命令见交接。
 - **前台退出码**：按 7.8，缺 `--fg` 返回 2。校验失败、锁忙或状态不合法返回 4。到达 review 或 waiting_user 返回 0，独立验收命令的退出码记录在 state 和 verify.log。阶段失败返回 1，前台中断返回 130。
+- **前台运行时按 Ctrl-C**（来自 M1-0 补审）：A、B 清理子进程组后重新抛出 `KeyboardInterrupt`，runner 持锁写入 `failed/stopped` 与 `stopped` 事件，退出码为 130。用户本轮授权执行 Claude 审核的两条必改项，包含这条验收。
+
+### Claude 审核 `codex/m1`（2026-12-09，审核时 HEAD 为 `e7e83ae`）
+
+`codex/m1` 在一个分支里串行完成了 A、B、C，基线是 `b61826a`，比第 7.8 节的修订（`fe6768f`，用户已确认）早。审核时实际运行了 `uv run pytest -q`：126 项通过，耗时 22.6 秒。真实试跑记录完整，原仓库不受影响，可信。
+
+整体质量好。超出卡面要求的地方有：
+- `run_cli()`、`run_verify()` 已经在 `except BaseException` 时清理进程组，正好就是修订后第 7.8 节的要求；
+- runner 把 Ctrl-C 记为 `failed/stopped`，退出码 130；
+- `extra_args` 不能覆盖安全相关的参数；
+- git 调用前清除 `GIT_DIR` 等变量；
+- 只允许在任务专属 worktree 里提交。
+
+**必须改**（合并到 main 之前）
+
+1. **环境变量改为白名单**（第 7.8、11 节，2026-12-09 用户已确认）：现在的 `_agent_environment()` 是黑名单，只去掉了 `CLAUDECODE`、`CLAUDE_CODE_ENTRYPOINT`、`CLAUDE_CODE_SESSION_ID` 和部分 `CODEX_*`。在 Claude 桌面 app 的终端里运行时，`ANTHROPIC_BASE_URL`（指向 app 内部代理）、`CLAUDE_CODE_MESSAGING_TOKEN`、`CLAUDE_CODE_CHILD_SESSION` 等三十多个变量仍会传给 CLI。请按修订后的第 7.8 节实现：
+   - `AGENT_ENV_ALLOWLIST`、`build_agent_env()`；
+   - `run_cli()` 加必填参数 `env`；
+   - 配置项 `env_passthrough`；
+   - M1-A 卡新增的三条验收。
+2. **补上被打断时清理的测试**：代码已经有了，但测试里没有任何 `KeyboardInterrupt` / `SIGINT` 用例。请补：
+   - M1-A、M1-B 卡新增的「被打断时清理」验收各一条，要断言子进程和孙进程都已结束；
+   - runner 收到 Ctrl-C 后进入 `failed/stopped`、退出码 130、没有提交、没有执行验收。
+
+**建议**
+
+- **默认白名单加两项**：现在的测试保留了 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`，这是对的。这两个是 CLI 自己的配置目录，不是外层会话的标记。建议直接把它们加进 `AGENT_ENV_ALLOWLIST`，用户就不用自己写进 `env_passthrough`。这需要改第 7.8 节，由 Claude 在本分支合并前一起改。——用户已确认（2026-12-09），第 7.8 节 `AGENT_ENV_ALLOWLIST` 已加入这两项
+- **验收命令留下的后台进程**：`run_verify()` 正常结束后，验收命令用 `&` 启动的进程还在（补审时提过）。可以留给 M2。
+- **试跑记录措辞**：交接里前面说「修复减法错误」，后面说「修复加法」，请统一一下。
+
+**合并步骤**：先把 `claude/m1-0-review` 合入 main。然后 Codex 在 `codex/m1` 中合并 main：`docs/tasks/m1-c-integration.md` 会有一处冲突，两边的内容都要保留。接着按上面两条必须改完成修改，重跑测试，更新交接。最后由用户验收、合并。
 
 ## 交接
 

@@ -74,6 +74,32 @@
 - **`run` 不加 `--fg`**：M1 阶段报错并提示加 `--fg`，退出码 2；到 M3 再改为默认后台运行。这样以后加入后台运行时，不会改变已有命令的行为。——用户已确认（2026-12-09）：M1 必须显式加 `--fg`
 - 实测中发现需要修改第 5、6 节契约的，写在这里。
 
+### Claude 设计审核（合入后补审，2026-12-09）
+
+本卡合入 main 时没有经过 Claude 会话审核（交接里的「Claude 设计审核」是 Codex 调用的一次无头 `claude -p`）。补审结论：实测记录扎实，第 7.2、7.3 节结论可信；第 7.8 节总体可以照着写，但有两处必须在 A、B 开工前修改。以下两条需要用户答复；同意后由 Claude 修改第 7.8 节，再派 A、B。
+
+**必须改**
+
+1. **被中断时子进程不会被清理**（第 7.7、7.8 节）：`run_cli()` 和 `run_verify()` 都用 `start_new_session=True` 启动子进程，子进程不在终端的前台进程组里。7.8 节只规定了「超时后终止进程组」，没有规定「等待期间被异常中断」怎么办。后果：
+   - M1 中在 `run --fg` 时按 Ctrl-C，sebland 退出了，但 codex 或验收命令收不到信号，会继续在 worktree 里改文件；
+   - M2 的 stop 也要靠这一点（runner 收到 SIGTERM 后要能终止当前子进程，但 Popen 对象在 A、B 内部，runner 拿不到）。
+
+   建议在 7.8 节的 A、B 两处各加一句：**等待子进程期间如果被任何异常中断（包括 `KeyboardInterrupt`），先按第 7.7 节终止整个进程组，再把原异常重新抛出。** 这不改变函数签名，只是补充行为，并要求 A、B 各加一个测试。——用户已确认（2026-12-09），已写入第 7.7、7.8 节和第 2 节
+
+2. **「避免携带外层会话标记」无法照着实现**（第 7.8 节「进程调用与适配器」最后一条）：没写清楚去掉哪些环境变量，A 只能猜，验收也没法检查。实际情况比想象的严重：在 Claude 桌面 app 的终端里，环境中有三十多个 `CLAUDE_CODE_*` 变量，还有 `ANTHROPIC_BASE_URL`（指向 app 内部的代理）。真实 CLI 继承这些变量后，可能会连到错误的地址，或者被当成嵌套会话。两个选项：
+   - A. **白名单（建议）**：只传 M1-0 实测时用的那组变量（`HOME PATH TMPDIR USER LOGNAME SHELL LANG LC_ALL TERM`），加上 `SEBLAND_FAKE_*`，再加配置里每个 CLI 的 `env_passthrough = []`（用户自己需要的变量，例如代理或 API key）。需要在第 11 节配置里加一个键。
+   - B. **原样继承**：去掉这句话，在 README 里写明「请在普通终端里运行 sebland，不要在 agent 会话里运行」。实现最简单，但在 app 的终端面板里运行时会出问题。
+
+   ——用户已确认选 A（2026-12-09）：第 7.8 节新增 `AGENT_ENV_ALLOWLIST`、`build_agent_env()`，`run_cli()` 增加必填参数 `env`；第 11 节新增 `env_passthrough`；第 2 节已记录
+
+**建议**（不阻塞，可在对应卡里处理）
+
+- **Ctrl-C 应当记为 stopped**：上面第 1 条修好后，建议 M1-C 的 runner 捕获 `KeyboardInterrupt`，按第 6 节「stop → failed」写 `error.kind = "stopped"` 后再退出。否则状态会停在 running，看起来像「中断」，要到 M3 才能识别。已写进 M1-C 卡的「待确认」。
+- **验收命令正常结束后的残留进程**：例如验收命令用 `&` 启动了一个服务，`sh` 退出后服务还在。进程组是 sebland 独占的，建议 `run_verify()` 在正常结束后也对进程组补发一次 SIGTERM（`ProcessLookupError` 视为已结束）。可以在 C 合并 `proc.py` 时一起做。
+- **费用**：一次最小的 Claude 探测花了约 $0.21，一次审核约 $0.41。`max_budget_usd` 的默认值是 0（不限额）。建议在真实试跑前，用户在 `config.toml` 里设一个上限。这与第 15 节第 4 条有关。
+- **措辞**：7.8 节开头的「本卡不创建这些 Python 模块」是任务卡的说法，留在架构里会让人误解。——已随第 1、2 条一并改掉
+- `blocked` 记为 `error.kind = "exit"`，用 `outcome = "blocked"` 区分，没有新增 kind，可以接受。
+
 ## 交接
 
 - **分支与提交**：执行分支 `codex/m1-interface`，worktree `/Users/xinjielin/.codex/worktrees/m1-interface/sebLand`，基线 `980574f`。本卡与架构的交付提交 `d5fbea8` 已快进合入 `main`。
