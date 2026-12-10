@@ -1,6 +1,6 @@
 # M5c 推送流的开销
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5c-stream-cost` · `/Users/xinjielin/.codex/worktrees/m5c-stream-cost/sebLand`
 - **依据**：`docs/client.md` v0.5 第 9.5 节（实时推送），以及第 9.3 节里 `Thread.status` 和会话关联任务的规则；M5a 卡里 Claude 审核的建议 1（`docs/tasks/m5a-serve.md`）
@@ -74,4 +74,34 @@ M5a 审核时的实测：临时 `SEBLAND_HOME`，每个会话的 `events.jsonl` 
 
 ## 交接
 
-（完成后填写：分支、worktree 和提交；改动；验证和实测；未完成 / 下一步）
+- 分支 `codex/m5c-stream-cost`，worktree `/Users/xinjielin/.codex/worktrees/m5c-stream-cost/sebLand`。
+- 提交 `perf: make SSE polling incremental`，本交接随实现一起提交。
+
+### 实现
+
+- `src/sebland/chat/watch.py` 为每条 SSE 连接维护独立的会话缓存。初次建立索引后，从最后一条完整事件的字节游标增量读取。日志缩短或被替换时重建索引，会话流继续保持已发游标单调递增。
+- 轮询只用 `runner.read_run` 检查事件中还没有终态的运行。全局流合并先读到 `run.json` 终态和随后读到终态事件两种情况，每次运行只发一次通知。
+- 关联任务缓存摘要，`state.json` 的文件指纹改变时重读。运行中的任务每轮检查任务锁，即使状态文件没写入也能推送「中断」。全局流每轮枚举项目和会话目录，发现新增会话，清除已删除会话的缓存。
+- 会话补发沿用 `LocalService.history()`。若 runner 恰在写入 `finishing.json` 后退出，原有恢复代码可能为防止重复终态再扫描一次事件日志。
+
+### 验证
+
+- `uv run pytest` 全部通过，183 项，耗时 51.75 秒。测试结束后用 `ps` 检查，未发现遗留的 sebland 进程、假 CLI 或测试进程。分支差异仅涉及负责文件，`tests/` 下只有新增的 `tests/test_m5c_stream_cost.py`。
+- 两个真实 HTTP SSE 端点各用含 20,000 条事件、200 个已结束运行的会话验证。启动后连续三轮打开 `events.jsonl`、`run.json`、`thread.json` 和未改动的 `state.json` 均为 0 次。
+- 使用真实后台 runner 和假 Claude 验证新事件在 1 秒内送达。向 runner 发送 `SIGKILL` 后，打开的会话流和全局流在 1 秒内收到 `failed`、`thread.status` 和失败通知，子进程已清理。
+- 实测仅释放任务锁即可收到 `interrupted` 变化，进入 `waiting_user` 时收到完整的 `task.update`、全局 `thread.status` 和 `notify`；全局流也能发现通过 API 新建的会话。另验证了终态通知去重和日志截短后的索引重建。
+
+### 轮询实测
+
+临时 `SEBLAND_HOME`，每个会话 20,000 条 `text.delta`，共 7,600,000 字节。每组预热后测 25 次稳态轮询，排除等待间隔和 HTTP 传输。M5a 原审核记录的单会话流为 35 毫秒，10 会话全局流为 357 毫秒。下表用同一脚本复测 `main`（`384cb13`）与本分支。
+
+| 会话数 | 会话流改前中位数 | 会话流改后中位数 | 全局流改前中位数 | 全局流改后中位数 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 31.496 ms | 0.006 ms | 31.323 ms | 0.049 ms |
+| 10 | 31.159 ms | 0.006 ms | 314.090 ms | 0.161 ms |
+
+改后四组单次最大值为 0.234 毫秒，低于 5 毫秒的验收阈值。
+
+### 下一步
+
+交由用户验收。合并时请 Claude 在 `docs/architecture.md` 第 4 节补记 `chat/watch.py` 和它的依赖关系。
