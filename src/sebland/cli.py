@@ -1,4 +1,4 @@
-"""M0 命令：new、ls、show。"""
+"""任务管理和前台运行命令。"""
 
 import argparse
 import json
@@ -11,11 +11,13 @@ import warnings
 from datetime import datetime
 from pathlib import Path
 
-from sebland.config import load_config
+from sebland.config import Config, load_config
 from sebland.events import append_event
+from sebland.gitops import GitError, diffstat
 from sebland.ids import allocate_id, list_task_ids, resolve_id
 from sebland.lock import task_lock
 from sebland.paths import Paths, get_paths
+from sebland.runner import run_task
 from sebland.state import State, load_state, now_iso, save_state
 from sebland.taskfile import read_task, render_task, validate_repo, validation_errors
 
@@ -69,7 +71,7 @@ def _print_json(value: object) -> None:
 def _parser() -> argparse.ArgumentParser:
     def formatter(prog):
         return argparse.HelpFormatter(prog, width=WIDTH, max_help_position=22)
-    parser = argparse.ArgumentParser(prog="sebland", description="本地 agent 协作工具（M0）", formatter_class=formatter)
+    parser = argparse.ArgumentParser(prog="sebland", description="本地 agent 协作工具", formatter_class=formatter)
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     commands = parser.add_subparsers(dest="command", required=True, title="命令")
     new = commands.add_parser("new", help="新建任务", formatter_class=formatter)
@@ -82,7 +84,10 @@ def _parser() -> argparse.ArgumentParser:
     listing.add_argument("--all", action="store_true", help="包括已结束任务")
     show = commands.add_parser("show", help="查看任务", formatter_class=formatter)
     show.add_argument("id", help="任务编号或唯一缩写")
-    for command in (new, listing, show):
+    run = commands.add_parser("run", help="在前台运行任务", formatter_class=formatter)
+    run.add_argument("id", help="任务编号或唯一缩写")
+    run.add_argument("--fg", action="store_true", help="在前台执行")
+    for command in (new, listing, show, run):
         command.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="输出 JSON")
     return parser
 
@@ -157,8 +162,17 @@ def _show(directory: Path, *, json_output: bool) -> int:
         "task.md", "design.md", "answers.md", "result.md", "verify.log", "runner.log",
     )}
     recent_runs = state.runs[-3:]
+    changes = {}
+    if state.worktree and state.base_sha:
+        try:
+            changes["diffstat"] = diffstat(worktree=Path(state.worktree), base_sha=state.base_sha)
+        except GitError as exc:
+            changes["diffstat_error"] = str(exc)
     if json_output:
-        _print_json({**state.to_dict(), "validation_errors": errors, "artifacts": artifacts, "recent_runs": recent_runs})
+        _print_json({
+            **state.to_dict(), "validation_errors": errors, "artifacts": artifacts,
+            "recent_runs": recent_runs, **changes,
+        })
     else:
         for label, value in (
             ("编号", state.id), ("标题", state.title), ("仓库", state.repo), ("基础分支", state.base),
@@ -178,6 +192,12 @@ def _show(directory: Path, *, json_output: bool) -> int:
                 _print_line(f"默认：{question['default']}")
         _print_line(f"验收退出码：{state.verify['exit_code'] if state.verify['exit_code'] is not None else '尚未验收'}")
         _print_line(f"验收耗时：{state.verify['duration_s'] if state.verify['duration_s'] is not None else '—'}")
+        if "diffstat" in changes:
+            _print_line("代码改动：")
+            for line in changes["diffstat"].splitlines() or ["无代码改动"]:
+                _print_line(line)
+        elif "diffstat_error" in changes:
+            _print_line(f"代码差异暂不可用：{changes['diffstat_error']}")
         _print_line("产物路径：")
         for path in artifacts.values():
             _print_line(path)
@@ -191,12 +211,30 @@ def _show(directory: Path, *, json_output: bool) -> int:
     return 4 if errors else 0
 
 
+def _run(args: argparse.Namespace, paths: Paths, config: Config) -> int:
+    state = run_task(resolve_id(paths.tasks, args.id), paths, config)
+    if args.json:
+        _print_json(state.to_dict())
+    else:
+        _print_line(f"{state.id} {STATUS_LABELS[state.status]}")
+        if state.error:
+            _print_line(state.error["message"], file=sys.stderr)
+        if state.verify["exit_code"] is not None:
+            _print_line(f"验收退出码：{state.verify['exit_code']}")
+    if state.status == "failed":
+        return 130 if state.error["kind"] == "stopped" else 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "run" and not args.fg:
+        _print_line("后台运行将在 M3 提供，请加 --fg", file=sys.stderr)
+        return 2
     try:
         with warnings.catch_warnings(record=True) as notices:
             warnings.simplefilter("always")
-            load_config()
+            config = load_config()
         for notice in notices:
             _print_line(f"警告：{notice.message}", file=sys.stderr)
         paths = get_paths()
@@ -204,6 +242,8 @@ def main(argv: list[str] | None = None) -> int:
             return _new(args, paths)
         if args.command == "ls":
             return _ls(args, paths)
+        if args.command == "run":
+            return _run(args, paths, config)
         return _show(paths.task(resolve_id(paths.tasks, args.id)), json_output=args.json)
     except LookupError as exc:
         _print_line(str(exc), file=sys.stderr)

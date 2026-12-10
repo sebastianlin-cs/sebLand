@@ -104,3 +104,14 @@ sebland show 任务编号 --json
 默认数据目录为 `~/.sebland`，可通过 `SEBLAND_HOME` 覆盖；读取空列表不会创建数据目录。任务编号使用本地日期，完整编号、唯一的从头前缀和尾部缩写均可用于 `show`；匹配不存在或不唯一时退出码为 3。
 
 `new` 可省略 `--accept` 先创建草稿，`show` 会提示缺少必填字段并返回 4。交互式终端设置了 `$EDITOR` 时，`new` 会打开它；`--no-edit` 可跳过。`ls` 默认隐藏已接受、已拒绝的任务，`--all` 显示全部。普通输出使用中文和 60 列窄屏布局，`ls`、`show` 支持 `--json`。
+
+### M1 前台运行
+
+登录 Claude CLI 和 Codex CLI。创建任务时指定目标仓库和验收命令，在 `task.md` 里补充目标和预期结果。把下面的 `ID` 换成任务编号或唯一缩写。
+
+```sh
+sebland run ID --fg
+sebland show ID --json
+```
+
+前台流程由 Claude 在原仓库读代码并写设计，再由 Codex 在任务 worktree 中实现。sebland 在该 worktree 执行验收。任务进入 `review` 后，可从 `show` 读取验收退出码和日志路径。若 Claude 或 Codex 提问，或配置要求审阅设计，流程停在 `waiting_user`。M1 需要显式传入 `--fg`。

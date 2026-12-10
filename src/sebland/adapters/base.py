@@ -1,7 +1,6 @@
 """适配器协议与本地 CLI 进程调用。"""
 
 import os
-import signal
 import subprocess
 import time
 from collections.abc import Sequence
@@ -10,6 +9,7 @@ from pathlib import Path
 from typing import Protocol
 
 from sebland.config import Config
+from sebland.proc import terminate_process_group
 from sebland.schema import StageResult as StageResult
 
 
@@ -50,21 +50,6 @@ def _agent_environment() -> dict[str, str]:
     }
 
 
-def _terminate_group(process: subprocess.Popen, *, grace_s: float = 10.0) -> None:
-    try:
-        os.killpg(process.pid, signal.SIGTERM)
-        deadline = time.monotonic() + grace_s
-        while time.monotonic() < deadline:
-            process.poll()
-            os.killpg(process.pid, 0)
-            time.sleep(0.025)
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    finally:
-        process.wait()
-
-
 def run_cli(
     argv: Sequence[str], *, cwd: Path, stdin_text: str, run_dir: Path, timeout_s: float
 ) -> CLIResult:
@@ -82,10 +67,10 @@ def run_cli(
             try:
                 process.communicate(stdin_text.encode("utf-8"), timeout=timeout_s)
             except subprocess.TimeoutExpired as exc:
-                _terminate_group(process)
+                terminate_process_group(process)
                 raise CLITimeoutError(f"{argv[0]} 超时（{timeout_s:g} 秒）") from exc
             except BaseException:
-                _terminate_group(process)
+                terminate_process_group(process)
                 raise
     return CLIResult(process.returncode, time.monotonic() - started, stdout_path, stderr_path)
 
