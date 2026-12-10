@@ -262,7 +262,7 @@ codex app-server --listen stdio:// -c 'approval_policy="never"' -c 'sandbox_mode
 | `start_task(title, goal, accept)` | 发起流水线任务 |
 | `ask_user(question, options)` | 在对话里向你提问，等你回答 |
 
-原设计里的 `read_file`、`list_files` 去掉了：中控不读项目文件（用户决定，2026-12-10）。`delegate` 的 `attach`、`access` 两个参数由 Claude 提出，随 M7-0 的卡一起确认。
+原设计里的 `read_file`、`list_files` 去掉了：中控不读项目文件（用户决定，2026-12-10）。`delegate` 的 `attach`、`access` 两个参数由 Claude 提出，用户同意（2026-12-10，见 M7-0 卡「待确认」第 6 条）。
 
 ### 8.3 provider 接口与 DeepSeek
 
@@ -292,7 +292,7 @@ max_cost_usd_per_thread = 0            # 0 = 不限
 
 `base_url` 不从环境继承，是因为在 Claude 桌面 app 的终端里启动时，环境中会带着指向 app 内部代理的 `ANTHROPIC_BASE_URL`（见 M1 审核）。
 
-**key**：先读 `api_key_env` 指定的环境变量，没有时用 `security find-generic-password -a deepseek -s sebland-deepseek -w` 从钥匙串读。桌面 app 从登录 shell 只取 `PATH` 和 `SEBLAND_HOME`，从访达打开时读不到你在 shell 里设的 key，所以要有钥匙串这条路（Claude 提出，随 M7-0 确认）。key 只给中控用，不传给 agent 的 CLI（环境变量白名单，架构第 7.8 节）。
+**key**：先读 `api_key_env` 指定的环境变量，没有时用 `security find-generic-password -a deepseek -s sebland-deepseek -w` 从钥匙串读。桌面 app 从登录 shell 只取 `PATH` 和 `SEBLAND_HOME`，从访达打开时读不到你在 shell 里设的 key，所以要有钥匙串这条路（Claude 提出，用户同意，2026-12-10，见 M7-0 卡「待确认」第 7 条）。key 只给中控用，不传给 agent 的 CLI（环境变量白名单，架构第 7.8 节）。
 
 ## 9. 本地服务（`sebland serve`）：接口契约
 
@@ -553,7 +553,7 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
 2. **Claude 的文件改动事件**（已决定）：M5a 审核发现，Claude 往工作目录之外写、被拒绝时，界面也会提示「改了工作目录之外的文件」。2026-12-10 用户决定改为工具成功后才发 `file.change`，写进了第 2 节和第 9.4 节。
 3. **agent 的额外参数**（已决定）：`codex app-server` 接受 `--startup-sign-out` 等参数，M5a 只拦了关闭沙箱的参数。2026-12-10 用户决定用黑名单，写进了第 2 节和第 5 节。
 4. **Codex 代码模式的工具调用**（已决定）：M5b 的真实试跑发现，代码模式里嵌套的命令有时没有通知。2026-12-10 用户决定暂时接受，写进了第 2 节和第 9.4 节。
-5. **中控**（已决定）：2026-12-10 用户选定 DeepSeek 的 `deepseek-v4-pro`，并定了中控启用后的四条规则：只选一个 agent 时才直接发、agent 之间的信息经中控转发、提交与合并交给 agent、中控不读项目文件。写进了第 2、6.1、6.3、7、8、9.3 节。`delegate` 的 `attach`、`access` 两个参数和读 key 的方式由 Claude 提出，随 M7-0 的卡一起确认。
+5. **中控**（已决定）：2026-12-10 用户选定 DeepSeek 的 `deepseek-v4-pro`，并定了中控启用后的四条规则：只选一个 agent 时才直接发、agent 之间的信息经中控转发、提交与合并交给 agent、中控不读项目文件。写进了第 2、6.1、6.3、7、8、9.3 节。`delegate` 的 `attach`、`access` 两个参数和读 key 的方式由 Claude 提出，用户定稿 M7-0 的卡时同意。
 
 目前没有其他待确认的问题。
 

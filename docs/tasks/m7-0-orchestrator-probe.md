@@ -1,10 +1,10 @@
 # M7-0 中控实测（DeepSeek）
 
-- **状态**：草稿（用户确认后改为待开始）
+- **状态**：待开始
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m7-0-orchestrator-probe` · `/Users/xinjielin/.codex/worktrees/m7-0-orchestrator-probe/sebLand`
 - **依据**：`docs/client.md` v0.7，以第 8 节（中控）为准；另见第 2 节（已定决定）、第 6.1、6.3 节（消息分配、上下文）、第 7 节（提交与合并）、第 9.3 节（接口）。`docs/architecture.md` 第 14 节（安全边界）。写法参照 M4b 卡：只实测，结论写进交接
-- **前置**：M5、M6 已合入 main（已满足）；`docs/client.md` v0.7 合入 main；用户准备好 DeepSeek 的 API key 和少量余额（见「准备」）。只写 `docs/probes/m7/` 和本卡，可以和其他卡同时进行
+- **前置**：M5、M6 和 `docs/client.md` v0.7 都已合入 main（已满足）；用户准备好 DeepSeek 的 API key 和少量余额（见「准备」）。只写 `docs/probes/m7/` 和本卡，可以和其他卡同时进行
 
 ## 派活
 
@@ -99,10 +99,13 @@ E8 的输入用用户 2026-12-10 给的例子：「@claude 架构师，帮我完
 4. **提交与合并**：交给具体的 agent 去做，中控自己不做 git 操作（第 7 节）。
 5. **中控不读项目文件**：只做分派，需要看代码时交给 agent（第 8.2 节）。
 
-Claude 据此做的设计（第 8 节），用户定稿本卡时一并确认：
+Claude 据此做的设计（第 8 节），已写进 `docs/client.md` v0.7：
 
 6. `delegate` 加两个参数。`attach`：sebland 把指定的消息或回复原样附在指令后面，免得中控转述走样。`access`：中控可以用只读方式运行一个可写的 agent；只有以可写方式运行时，才需要你确认。
+   - **答复**（2026-12-10）：用户定稿本卡时同意。
+
 7. key 先读环境变量，没有时读钥匙串里的 `sebland-deepseek`。原因是桌面 app 从登录 shell 只取 `PATH` 和 `SEBLAND_HOME`（`desktop/electron/backend.ts`），从访达打开时，读不到你在 shell 里设的 key。
+   - **答复**（2026-12-10）：用户定稿本卡时同意。
 
 （执行中有新问题写在这里）
 
