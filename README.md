@@ -122,6 +122,18 @@ sebland show ID --json
 
 Claude 和 Codex 默认接收基本系统变量和各自的配置目录。若需要额外的代理或认证环境变量，在 `config.toml` 的 `[claude]` 或 `[codex]` 中用 `env_passthrough` 列出变量名，值仍从当前终端读取。验收命令继承当前环境。
 
+### 启动本地服务
+
+在当前 checkout 的仓库根目录启动：
+
+```sh
+uv run sebland serve
+```
+
+服务只监听 `127.0.0.1`。启动时在 stdout 输出一行 JSON，包含本次监听端口和访问令牌。HTTP API 请求使用 `Authorization: Bearer <token>`，接口见 [客户端契约第 9 节](docs/client.md#9-本地服务sebland-serve接口契约)。可用 `--port` 指定端口，或用 `--ui` 提供构建后的静态界面目录。退出服务后，后台对话和流水线继续运行。
+
+对话里的 Claude agent 沿用本机 Claude CLI 的登录和设置。同一会话可继续上次对话，也可以从会话设置里重开。桌面开发联调使用 `SEBLAND_DESKTOP_BACKEND` 指向当前 checkout 的 `.venv/bin/sebland`，再从桌面目录运行 `npm run dev`。从 @ 列表选收件人需要 M6b。Codex 对话运行由 M5b 接入。
+
 ### M2 人工介入与恢复
 
 根据任务当前状态选用命令。这里的 `ID` 可以是完整任务编号或唯一缩写。

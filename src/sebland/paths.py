@@ -21,6 +21,21 @@ class Paths:
     def worktrees(self) -> Path:
         return self.home / "worktrees"
 
+    @property
+    def projects(self) -> Path:
+        return self.home / "projects"
+
+    @property
+    def agents(self) -> Path:
+        return self.home / "agents"
+
+    @property
+    def locks(self) -> Path:
+        return self.home / "locks"
+
+    def thread_worktree(self, thread_id: str) -> Path:
+        return self.worktrees / f"t-{thread_id}"
+
     def task(self, task_id: str) -> Path:
         return self.tasks / task_id
 

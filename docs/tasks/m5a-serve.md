@@ -1,6 +1,6 @@
 # M5a 本地服务与 Claude 对话
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5a-serve` · `/Users/xinjielin/.codex/worktrees/m5a-serve/sebLand`
 - **依据**：`docs/client.md` v0.4，其中第 9 节是接口契约，以它为准；另见第 4–7 节（概念、agent 配置、对话与运行、工作目录与并发）和第 5.1、9.4 节里 Claude 的部分。`docs/architecture.md` 第 4 节（仓库布局）、第 7.7 节（超时与取消）、第 7.8 节（环境变量白名单）、第 8 节（锁与后台运行）、第 14 节（安全边界）
@@ -106,28 +106,45 @@ src/sebland/
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过，耗时少于 75 秒；结束后没有遗留的 serve、runner 或假 CLI 进程。`git diff main...HEAD -- tests/` 只有新增的文件和 `conftest.py` 里新加的 fixture
-- [ ] `sebland serve` 的 stdout 只有一行握手 JSON；令牌是 64 位十六进制，每次不同，不出现在任何文件里；收到 SIGTERM 后退出，正在跑的 runner 不受影响
-- [ ] 缺令牌 401；错误的 `Host`、跨源的 `Origin` 403；`--ui` 的文件不需要令牌，越出目录的路径被拒绝
-- [ ] 第 9.3 节表里的每个接口，都用 HTTP 测过至少一次成功、一次出错，状态码和 `error.code` 与第 9.2 节一致
-- [ ] 发消息只看 `to`：文本里有 `@codex`、`to` 为 `["claude"]` 时，只给 claude 起运行；不存在的名字 422，并列出可用的名字；`to` 为空 422；返回 202 时，`message.user` 和各运行的 queued 已经写好
-- [ ] 用假 Claude 回放 A1 样本：事件、`reply.md`、run.json、`usage`、`denials` 与第 9.4 节一致；读历史时省略已结束运行的 `text.delta`
-- [ ] 续接与新开：第二次 @ 用 `--resume`；reset、配置哈希变化、切换成 worktree 之后新开，并出 `notice`；新开时按第 6.3 节补上下文（单条超过 4000 字符时截断并注明全文路径，总长不超过 2 万字符）。用假 CLI 记下的参数和 stdin 断言
-- [ ] 写锁：同一工作目录的两个可写运行，第二个先 queued，第一个结束后才 running（用事件时间戳断言不重叠）；同时进行的只读运行不受影响
-- [ ] 停止：运行中的停止后为 stopped，CLI 的进程组已经清理；排队中的停止后直接 stopped，没有 running；停止已结束的运行返回 409
-- [ ] 对 runner 发 `kill -9` 后，服务把运行记为 failed（error 为 runner 意外退出）并补写终态事件，写锁已释放，残留的假 CLI 进程被终止
-- [ ] 发给 Codex agent 的运行记为 failed，error 写明要等 M5b
-- [ ] SSE：补发、实时推送、心跳，断开后用最后的游标续接，不重复、不缺；`task.update`；`/api/stream` 的 `thread.status` 和 `notify`
-- [ ] 流水线任务：`/task` 建任务并在后台运行；各 action 成功时返回 200 和任务详情，不允许时 409 并写明允许的操作；带 `reset` 的 `retry` 不需要终端；`run` 能继续中断的任务，对没有中断的任务返回 409
-- [ ] diff 与提交：未跟踪的文件只列出；patch 超过 1 MB 时截断；有可写运行或没有改动时，提交返回 409
-- [ ] 真实试跑（临时仓库、临时 `SEBLAND_HOME`、真实的 claude）：@claude 问答两轮，第二轮记得第一轮；建一个可写的 Claude agent 改文件并跑测试，`changed_files` 正确；停止一个运行后再 @，仍接着同一个会话。再用 M6 的 `npm run dev` 接上真的服务（`SEBLAND_DESKTOP_BACKEND` 指向本 worktree 的 `sebland`）走一遍对话和停止。试跑前后 `~/.claude/settings.json`、`~/.codex/config.toml` 的 `shasum` 一致；交接里记下用量
-- [ ] README 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及负责文件
+- [x] `uv run pytest` 全部通过，耗时少于 75 秒；结束后没有遗留的 serve、runner 或假 CLI 进程。`git diff main...HEAD -- tests/` 只有新增的文件和 `conftest.py` 里新加的 fixture
+- [x] `sebland serve` 的 stdout 只有一行握手 JSON；令牌是 64 位十六进制，每次不同，不出现在任何文件里；收到 SIGTERM 后退出，正在跑的 runner 不受影响
+- [x] 缺令牌 401；错误的 `Host`、跨源的 `Origin` 403；`--ui` 的文件不需要令牌，越出目录的路径被拒绝
+- [x] 第 9.3 节表里的每个接口，都用 HTTP 测过至少一次成功、一次出错，状态码和 `error.code` 与第 9.2 节一致
+- [x] 发消息只看 `to`：文本里有 `@codex`、`to` 为 `["claude"]` 时，只给 claude 起运行；不存在的名字 422，并列出可用的名字；`to` 为空 422；返回 202 时，`message.user` 和各运行的 queued 已经写好
+- [x] 用假 Claude 回放 A1 样本：事件、`reply.md`、run.json、`usage`、`denials` 与第 9.4 节一致；读历史时省略已结束运行的 `text.delta`
+- [x] 续接与新开：第二次 @ 用 `--resume`；reset、配置哈希变化、切换成 worktree 之后新开，并出 `notice`；新开时按第 6.3 节补上下文（单条超过 4000 字符时截断并注明全文路径，总长不超过 2 万字符）。用假 CLI 记下的参数和 stdin 断言
+- [x] 写锁：同一工作目录的两个可写运行，第二个先 queued，第一个结束后才 running（用事件时间戳断言不重叠）；同时进行的只读运行不受影响
+- [x] 停止：运行中的停止后为 stopped，CLI 的进程组已经清理；排队中的停止后直接 stopped，没有 running；停止已结束的运行返回 409
+- [x] 对 runner 发 `kill -9` 后，服务把运行记为 failed（error 为 runner 意外退出）并补写终态事件，写锁已释放，残留的假 CLI 进程被终止
+- [x] 发给 Codex agent 的运行记为 failed，error 写明要等 M5b
+- [x] SSE：补发、实时推送、心跳，断开后用最后的游标续接，不重复、不缺；`task.update`；`/api/stream` 的 `thread.status` 和 `notify`
+- [x] 流水线任务：`/task` 建任务并在后台运行；各 action 成功时返回 200 和任务详情，不允许时 409 并写明允许的操作；带 `reset` 的 `retry` 不需要终端；`run` 能继续中断的任务，对没有中断的任务返回 409
+- [x] diff 与提交：未跟踪的文件只列出；patch 超过 1 MB 时截断；有可写运行或没有改动时，提交返回 409
+- [x] 真实试跑（临时仓库、临时 `SEBLAND_HOME`、真实的 claude）：@claude 问答两轮，第二轮记得第一轮；建一个可写的 Claude agent 改文件并跑测试，`changed_files` 正确；停止一个运行后再 @，仍接着同一个会话。再用 M6 的 `npm run dev` 接上真的服务（`SEBLAND_DESKTOP_BACKEND` 指向本 worktree 的 `sebland`）走一遍对话和停止。试跑前后 `~/.claude/settings.json`、`~/.codex/config.toml` 的 `shasum` 一致；交接里记下用量
+- [x] README 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及负责文件
 
 ## 待确认
 
 1. **流水线任务的 `run` 操作**（接口新增，需要用户确认）：M3 之后，runner 意外退出的任务会显示「中断」，命令行用 `sebland run ID` 继续；第 9.3 节原来的操作里没有 `run`，界面上只能提示你回终端。建议加一个 `run` 操作，只用于中断的任务。已经先写进 `docs/client.md` v0.4 第 9.3 节。
    - **答复**（2026-12-10）：用户同意加 `run` 操作。
 
+2. **真实 Claude 试跑的会话历史**：隔离配置目录没有登录。用户于 2026-12-10 同意使用当前登录，允许 Claude 写入正常会话历史，由试跑核对两份全局设置的哈希。
+
 ## 交接
 
-（完成后填写：分支、worktree 和提交；改动；验证；未完成 / 下一步）
+- **分支与提交**：`codex/m5a-serve` · `/Users/xinjielin/.codex/worktrees/m5a-serve/sebLand`。基于 `main` 的 `039bf0b`。实现与交接在同一提交，可用 `git log -1 --format=%H -- docs/tasks/m5a-serve.md` 查看。
+- **改动**：新增回环 HTTP 和 SSE、项目与会话持久化、agent 配置、Claude 对话 runner、工作目录 diff 与提交。对话 runner 会续接会话、补上下文、串行同目录写入，并在停止或意外退出后清理进程。HTTP 和 CLI 共用流水线任务操作。
+- **自动化验证**：macOS、Python 3.12.15 上 `uv run pytest` 177 项通过，48.33 秒。新增用例使用真实 HTTP、临时目录和假 CLI，覆盖本卡的路由、A1 回放、并发与停止、SSE、流水线和 Git 验收。测试结束后核对进程，无遗留 M5a 服务、runner 或假 CLI。已有测试无修改。README 启动命令已执行，M6 的共有 HTTP 测试接真实服务通过 3 项，3 项假服务专用用例按测试设置跳过。
+- **真实 Claude 试跑**：在临时 Git 仓库和临时 `SEBLAND_HOME` 中，两轮问答沿用同一 UUID。可写 agent 修改 `sample.py` 与 `test_sample.py`，`changed_files` 与实际改动一致，运行的 1 个 unittest 通过。停止 `/bin/sleep 30` 后，同一会话能说出被中断的命令。分别核对了 `~/.claude/settings.json` 与 `~/.codex/config.toml` 的试跑前后哈希，两份都一致。
+- **桌面联调**：从 M6b 提交 `7975eb8` 的临时副本运行 `npm run dev`，用 `SEBLAND_DESKTOP_BACKEND` 指向本 worktree 的真实后端。从 @ 列表选 Claude 并发送，界面显示真实回复和用量，然后在界面停止另一个 Claude 运行。原 M6 的收件人发送规则需要 M6b 才与 v0.4 一致。桌面试跑前后两份全局设置的哈希一致。
+- **真实试跑用量**：模型均为 `claude-opus-5-5`。下表记录有结果的各轮，金额是 CLI 给出的 API 价格估算。中途停止的轮次不单独报告用量。
+
+  | 运行 | 输入 | 输出 | 缓存读取 | 缓存写入 | 估算 USD |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | 首轮问答 | 2 | 57 | 9709 | 12229 | 0.1009218 |
+  | 续接问答 | 4 | 10 | 21938 | 87 | 0.0052996 |
+  | 改文件并跑测试 | 8 | 786 | 76351 | 13823 | 0.1416062 |
+  | 停止后续接 | 2 | 11 | 24053 | 2386 | 0.0241266 |
+  | Electron 问答 | 2 | 67 | 9709 | 12203 | 0.1009138 |
+
+- **下一步**：等用户验收和合并。M5b 接入 Codex App Server；当前发给 Codex 的对话运行会返回卡上约定的失败提示。
