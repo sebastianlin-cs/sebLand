@@ -91,7 +91,7 @@
 
 ## 交接
 
-- **分支与提交**：从 `main` 的 `c456fb0` 建立 `codex/m2`，worktree 为 `/Users/xinjielin/.codex/worktrees/m2/sebLand`。代码和交接同一提交，交付 SHA 可用 `git log -1 --format=%H -- docs/tasks/m2-intervention.md` 查看。
+- **分支与提交**：`codex/m2` 从 `c456fb0` 建立，worktree 为 `/Users/xinjielin/.codex/worktrees/m2/sebLand`，初次交付提交为 `937dff2`。本轮通过 `086ecae` 合入 `main` 的 `f458699`。审核修复与交接在同一提交，可用 `git log -1 --format=%H -- docs/tasks/m2-intervention.md` 查看。
 - **改动**：
   - 实现 `answer`、`approve`、`retry`、`stop`、`accept`、`reject`、`clean`。回答逐题保存，批准和重试可持同一把锁继续跑，也可用 `--no-run` 延后。
   - `run ID --fg` 支持从中断时的阶段继续。runner 持锁发布 `runner.pid`，再用同一文件的锁核对 PID 是否属于活跃 runner。`stop` 等任务锁释放后才报告成功。SIGINT 和 SIGTERM 都会清理当前进程组并记录停止事件，分别退出 130 和 143。
@@ -101,4 +101,11 @@
   - `uv sync --locked`、`uv run pytest` 和 `git diff --check` 通过。全套 **158 项通过，耗时 29.07 秒**。保留真实子进程的 stop、SIGKILL 恢复和后台子进程退出测试，分类测试另覆盖两种适配器异常到 runner 状态的映射。
   - 用临时仓库、临时 `SEBLAND_HOME` 和假 CLI 验证命令入口。答完最后一题与批准设计均自动继续到 review，accept/reject/clean 正常。未启动真实 agent。
   - stop 测试确认停止后释放锁、删除 PID 文件、两个进程均退出。超时测试用缩短的等待时间验证 SIGKILL 和退出 1，同时保留任务状态供 `run` 恢复。
-- **未完成 / 下一步**：M2 在 `codex/m2` 待验收。后台运行、日志跟随和「中断」状态显示留给 M3。
+- **未完成 / 下一步**：M2 及本轮审核修复在 `codex/m2` 待验收。后台运行、日志跟随和「中断」状态显示留给 M3。
+
+### Claude 审核修复（2026-12-09）
+
+- **必改第 1 条**：正常验收结束后，残留进程组首次收到 SIGTERM 时若系统返回 `EPERM`，清理结束并保留验收原结果。回归测试注入该错误，确认验收命令 `exit 7` 的结果和日志均为 7。
+- **建议第 2 条**：超时或停止清理首次发送 SIGTERM 遇到 `EPERM` 时，先核对组长是否已退出。若仍存活，继续有界等待，必要时尝试 SIGKILL。如果进程组拒绝 SIGKILL 且直属子进程仍在，就单独停止该子进程。回归测试覆盖组长已退出和仍存活两种情况。
+- **处理范围**：按用户本轮指令处理上述两条，建议第 1、3 条维持原状。
+- **复验**：3 个新增回归用例先在修复前复现失败。修复后 13 个进程相关测试通过；全套 `uv run pytest -q` 为 **161 项通过，耗时 29.25 秒**。`git diff --check` 通过。

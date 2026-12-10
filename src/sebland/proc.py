@@ -18,14 +18,19 @@ def signal_residual_processes(process: Popen) -> None:
                 # macOS 在进程组消失时可能短暂返回 EPERM。
                 pass
             time.sleep(0.025)
-    except ProcessLookupError:
+    except (ProcessLookupError, PermissionError):
+        # 只剩僵尸进程的组在 macOS 上可能返回 EPERM。保留已取得的验收结果。
         pass
 
 
 def terminate_process_group(process: Popen, *, grace_s: float = 10.0) -> None:
     group = process.pid
     try:
-        os.killpg(group, signal.SIGTERM)
+        try:
+            os.killpg(group, signal.SIGTERM)
+        except PermissionError:
+            if process.poll() is not None:
+                return
         deadline = time.monotonic() + grace_s
         while time.monotonic() < deadline:
             # 回收 leader，但继续检查同组的其他进程。
@@ -36,7 +41,12 @@ def terminate_process_group(process: Popen, *, grace_s: float = 10.0) -> None:
                 # macOS 可在组消失的瞬间返回 EPERM，继续探测。
                 pass
             time.sleep(min(0.025, max(0, deadline - time.monotonic())))
-        os.killpg(group, signal.SIGKILL)
+        try:
+            os.killpg(group, signal.SIGKILL)
+        except PermissionError:
+            # 组无法接收信号时，仍可直接清理存活的直属子进程。
+            if process.poll() is None:
+                process.kill()
     except ProcessLookupError:
         pass
     finally:

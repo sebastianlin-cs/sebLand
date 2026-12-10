@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import shlex
@@ -7,12 +8,14 @@ import sys
 import time
 from contextlib import contextmanager
 from textwrap import dedent
+from unittest.mock import Mock
 
 import pytest
 
 from sebland.cli import _stop
 from sebland.gitops import ensure_worktree
 from sebland.lock import task_lock
+from sebland.proc import terminate_process_group
 from sebland.state import load_state, save_state, transition
 from sebland.verify import run_verify
 
@@ -202,3 +205,37 @@ def test_successful_verify_terminates_background_process(tmp_path):
                     os.kill(pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+
+
+def test_verify_preserves_exit_code_when_first_residual_signal_gets_eperm(tmp_path, monkeypatch):
+    signals = []
+
+    def killpg(_group, sig):
+        signals.append(sig)
+        raise PermissionError(errno.EPERM, "cannot signal zombie process group")
+
+    monkeypatch.setattr("sebland.proc.os.killpg", killpg)
+    log_path = tmp_path / "verify.log"
+    result = run_verify(worktree=tmp_path, accept="exit 7", log_path=log_path, timeout_s=3)
+    assert result.exit_code == 7
+    assert "退出码：7" in log_path.read_text()
+    assert signals == [signal.SIGTERM]
+
+
+@pytest.mark.parametrize("leader_alive", [False, True])
+def test_group_cancellation_handles_eperm_on_first_signal(monkeypatch, leader_alive):
+    process = Mock(pid=12345)
+    process.poll.return_value = None if leader_alive else 0
+    killpg = Mock(side_effect=PermissionError(errno.EPERM, "group cannot receive signals"))
+    monkeypatch.setattr("sebland.proc.os.killpg", killpg)
+
+    terminate_process_group(process, grace_s=0)
+
+    signals = [call.args[1] for call in killpg.call_args_list]
+    if leader_alive:
+        assert signals == [signal.SIGTERM, signal.SIGKILL]
+        process.kill.assert_called_once_with()
+    else:
+        assert signals == [signal.SIGTERM]
+        process.kill.assert_not_called()
+    process.wait.assert_called_once_with()
