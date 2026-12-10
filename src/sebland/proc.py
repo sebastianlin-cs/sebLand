@@ -6,6 +6,22 @@ import time
 from subprocess import Popen
 
 
+def signal_residual_processes(process: Popen) -> None:
+    """验收 shell 已结束，只给它留下的进程组发一次 SIGTERM。"""
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+        deadline = time.monotonic() + 1.0
+        while time.monotonic() < deadline:
+            try:
+                os.killpg(process.pid, 0)
+            except PermissionError:
+                # macOS 在进程组消失时可能短暂返回 EPERM。
+                pass
+            time.sleep(0.025)
+    except ProcessLookupError:
+        pass
+
+
 def terminate_process_group(process: Popen, *, grace_s: float = 10.0) -> None:
     group = process.pid
     try:

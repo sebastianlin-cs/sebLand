@@ -1,6 +1,6 @@
 # M2 人工介入与恢复
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m2` · `/Users/xinjielin/.codex/worktrees/m2/sebLand`
 - **依据**：`docs/architecture.md` 第 2、5.1、5.5、6、7.5–7.8（含「M2 新增接口」）、8、9、13 节
@@ -70,7 +70,14 @@
 
 ## 交接
 
-- **分支与提交**：
+- **分支与提交**：从 `main` 的 `c456fb0` 建立 `codex/m2`，worktree 为 `/Users/xinjielin/.codex/worktrees/m2/sebLand`。代码和交接同一提交，交付 SHA 可用 `git log -1 --format=%H -- docs/tasks/m2-intervention.md` 查看。
 - **改动**：
+  - 实现 `answer`、`approve`、`retry`、`stop`、`accept`、`reject`、`clean`。回答逐题保存，批准和重试可持同一把锁继续跑，也可用 `--no-run` 延后。
+  - `run ID --fg` 支持从中断时的阶段继续。runner 持锁发布 `runner.pid`，再用同一文件的锁核对 PID 是否属于活跃 runner。`stop` 等任务锁释放后才报告成功。SIGINT 和 SIGTERM 都会清理当前进程组并记录停止事件，分别退出 130 和 143。
+  - 重试按阶段轮转产物，已完成的验收日志同时保存在各自的运行目录。`--reset` 需要在终端确认，`clean` 保留任务分支。
+  - 验收命令正常退出时对剩余进程组补发一次 SIGTERM，保留命令原有退出码。按架构，主动忽略 SIGTERM 或脱离进程组的后台进程不走强杀路径。
 - **验证**：
-- **未完成 / 下一步**：
+  - `uv sync --locked`、`uv run pytest` 和 `git diff --check` 通过。全套 **158 项通过，耗时 29.07 秒**。保留真实子进程的 stop、SIGKILL 恢复和后台子进程退出测试，分类测试另覆盖两种适配器异常到 runner 状态的映射。
+  - 用临时仓库、临时 `SEBLAND_HOME` 和假 CLI 验证命令入口。答完最后一题与批准设计均自动继续到 review，accept/reject/clean 正常。未启动真实 agent。
+  - stop 测试确认停止后释放锁、删除 PID 文件、两个进程均退出。超时测试用缩短的等待时间验证 SIGKILL 和退出 1，同时保留任务状态供 `run` 恢复。
+- **未完成 / 下一步**：M2 在 `codex/m2` 待验收。后台运行、日志跟随和「中断」状态显示留给 M3。

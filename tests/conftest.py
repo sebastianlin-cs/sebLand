@@ -129,3 +129,32 @@ def interruptible_tree(tmp_path):
                 process.communicate()
 
     return SimpleNamespace(script=script, ready=ready, interrupt=interrupt)
+
+
+@pytest.fixture
+def m2_flow(tmp_path, git_repo, sebland_home, fake_cli, monkeypatch):
+    from sebland.cli import main
+
+    def prepare(*, design="done", implement="done", gate="auto", accept="true", auto_commit=True):
+        fake = fake_cli()
+        monkeypatch.setenv("SEBLAND_FAKE_CLAUDE_SCENARIO", design)
+        monkeypatch.setenv("SEBLAND_FAKE_CODEX_SCENARIO", implement)
+        config_path = sebland_home / "config.toml"
+        with config_path.open("a", encoding="utf-8") as stream:
+            stream.write(f'\n[flow]\ndesign_gate = "{gate}"\nauto_commit = {str(auto_commit).lower()}\n')
+        for role in ("AUTHOR", "COMMITTER"):
+            monkeypatch.setenv(f"GIT_{role}_NAME", "M2 Fixture")
+            monkeypatch.setenv(f"GIT_{role}_EMAIL", "m2-fixture@example.invalid")
+        subprocess.run(["git", "-C", str(git_repo), "config", "--local", "commit.gpgsign", "false"], check=True)
+        assert main(["new", "--repo", str(git_repo), "--accept", accept, "--no-edit"]) == 0
+        directory = next((sebland_home / "tasks").iterdir())
+        return SimpleNamespace(
+            id=directory.name, directory=directory, log=fake.log, repo=git_repo,
+            worktree=sebland_home / "worktrees" / directory.name,
+            cli=[sys.executable, "-m", "sebland"],
+            call=lambda action, *args: main([action, directory.name, *args]),
+            state=lambda: json.loads((directory / "state.json").read_text()),
+            events=lambda: [json.loads(line) for line in (directory / "events.jsonl").read_text().splitlines()],
+            agents=lambda: [json.loads(line) for line in fake.log.read_text().splitlines()] if fake.log.exists() else [],
+        )
+    return prepare

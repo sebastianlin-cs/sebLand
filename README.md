@@ -117,3 +117,23 @@ sebland show ID --json
 前台流程由 Claude 在原仓库读代码并写设计，再由 Codex 在任务 worktree 中实现。sebland 在该 worktree 执行验收。任务进入 `review` 后，可从 `show` 读取验收退出码和日志路径。若 Claude 或 Codex 提问，或配置要求审阅设计，流程停在 `waiting_user`。M1 需要显式传入 `--fg`。
 
 Claude 和 Codex 默认接收基本系统变量和各自的配置目录。若需要额外的代理或认证环境变量，在 `config.toml` 的 `[claude]` 或 `[codex]` 中用 `env_passthrough` 列出变量名，值仍从当前终端读取。验收命令继承当前环境。
+
+### M2 人工介入与恢复
+
+根据任务当前状态选用命令。这里的 `ID` 可以是完整任务编号或唯一缩写。
+
+```sh
+sebland answer ID Q1 "回答内容"
+sebland approve ID
+sebland retry ID --from implement
+sebland stop ID
+sebland accept ID
+sebland reject ID
+sebland clean ID
+```
+
+答完全部问题、批准设计或重试时，任务会继续在前台运行。加 `--no-run` 可先保存状态，再执行 `sebland run ID --fg`。终端里运行 `sebland answer ID` 可以逐题回答，已保存的回答在中断后仍保留。
+
+`stop` 请求正在运行的 runner 停下。进程意外退出后，如果任务仍是 `running`，用 `sebland run ID --fg` 从当前阶段重新开始。重试会保留 `*.prev.*` 产物。`retry --reset` 需要在终端输入 `y`，会恢复任务 worktree 到初始提交并删除未忽略的未跟踪文件。
+
+验收后可接受或驳回结果，再清理 worktree。`accept` 会给出可复制的 Git 合并命令，目标分支由你合并。`clean` 保留任务分支，worktree 有未提交改动时需显式加 `--force`。

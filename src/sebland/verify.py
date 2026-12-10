@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from sebland.proc import terminate_process_group
+from sebland.proc import signal_residual_processes, terminate_process_group
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ def run_verify(*, worktree: Path, accept: str, log_path: Path, timeout_s: float)
         with process:
             try:
                 exit_code = process.wait(timeout=timeout_s)
+                signal_residual_processes(process)
             except subprocess.TimeoutExpired:
                 terminate_process_group(process)
                 exit_code = 124

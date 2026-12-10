@@ -92,15 +92,19 @@ def ensure_worktree(
     return WorktreeInfo(base_sha, path, branch)
 
 
-def commit_changes(*, worktree: Path, message: str, enabled: bool) -> CommitResult:
-    if not enabled:
-        return CommitResult("disabled", None, None)
+def _require_task_worktree(worktree: Path) -> None:
     branch = _git(worktree, "symbolic-ref", "--quiet", "HEAD").stdout.decode().strip()
     checkout = Path(os.fsdecode(_git(worktree, "rev-parse", "--show-toplevel").stdout.rstrip(b"\n")))
     git_dir = _git(worktree, "rev-parse", "--absolute-git-dir").stdout.rstrip(b"\n")
     common_dir = _git(worktree, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.rstrip(b"\n")
     if not branch.startswith("refs/heads/sebland/") or checkout.resolve() != worktree.resolve() or git_dir == common_dir:
-        raise GitError(f"只允许在任务专属 worktree 中提交：{worktree}")
+        raise GitError(f"只允许操作任务专属 worktree：{worktree}")
+
+
+def commit_changes(*, worktree: Path, message: str, enabled: bool) -> CommitResult:
+    if not enabled:
+        return CommitResult("disabled", None, None)
+    _require_task_worktree(worktree)
     _git(worktree, "add", "-A")
     changes = _git(worktree, "diff", "--cached", "--quiet", "--", allowed=(0, 1))
     if changes.returncode == 0:
@@ -123,3 +127,17 @@ def diffstat(*, worktree: Path, base_sha: str) -> str:
 def _require_sha(value: str) -> None:
     if re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", value) is None:
         raise GitError(f"无效的基线提交 SHA：{value}")
+
+
+def reset_worktree(*, worktree: Path, base_sha: str) -> None:
+    _require_task_worktree(worktree)
+    _require_sha(base_sha)
+    _git(worktree, "reset", "--hard", base_sha)
+    _git(worktree, "clean", "-fd")
+
+
+def remove_worktree(*, repo: Path, path: Path, force: bool = False) -> None:
+    args = ["worktree", "remove"]
+    if force:
+        args.append("--force")
+    _git(repo, *args, "--", str(path))
