@@ -37,6 +37,7 @@
 | [M5c 推送流的开销](m5c-stream-cost.md) | 已完成 | Codex |
 | [M6 桌面客户端](m6-desktop.md) | 已完成 | Codex |
 | [M6b 桌面客户端跟进：从 @ 列表选择 agent](m6b-desktop-followup.md) | 已完成 | Codex |
+| [M7-0 中控实测（DeepSeek）](m7-0-orchestrator-probe.md) | 草稿 | Codex |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
@@ -77,6 +78,7 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 - **接下来**（2026-12-10）：M5b（Codex 的对话运行）和 M5c（推送流的开销）已由用户定稿（2026-12-10）。两张卡的负责文件不重叠，可以同时派给两个 Codex 会话，分别说：「读 `docs/tasks/m5b-codex-chat.md`，按卡开始。」「读 `docs/tasks/m5c-stream-cost.md`，按卡开始。」
 - **M5b、M5c 已完成**（2026-12-10）：都已审核并合入 main。M5b 的真实试跑发现，Codex 代码模式里嵌套的命令有时没有通知；用户决定暂时接受，写进了 `docs/client.md` v0.6 第 9.4 节。
 - **接下来**（2026-12-10）：M5、M6 都已完成，可以开始用桌面 app 和 @claude、@codex 协作。M6b 最后一条人工核对（@ 选择和原生的选择文件夹面板）留给用户。M7（中控）要等用户选定模型 API，先出一张实测卡。
+- **M7 中控**（2026-12-10）：用户选定 DeepSeek 的 `deepseek-v4-pro`，并定了中控启用后的四条规则（`docs/client.md` v0.7 第 2 节）。实测卡 M7-0 已起草，等用户定稿后派给 Codex：「读 `docs/tasks/m7-0-orchestrator-probe.md`，按卡开始。」开始前，用户要把 DeepSeek 的 API key 存进钥匙串，并充值少量余额（见卡上的「准备」）。M7-0 只写 `docs/probes/m7/` 和它自己的卡，可以和其他卡同时进行。
 - 第 13 节说从 M2 起可以用 sebland 自己来跑 sebLand 的开发任务。是否这样做由用户决定，不影响卡的内容。
 
 注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。

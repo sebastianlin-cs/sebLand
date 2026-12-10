@@ -15,9 +15,9 @@
 
 sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成三个阶段：**design**（Claude Code 出方案）→ **implement**（Codex CLI 改代码）→ **verify**（sebland 自己执行验收命令）。阶段之间只通过任务目录里的文件交接，状态可以随时从终端查看。
 
-下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（v0.3，接口已定稿）。
+下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（v0.7，接口已定稿）。
 
-**不做**：常驻服务、自动合并到主分支、多用户、Windows/Linux 支持、第三方 Python 依赖（测试用的 pytest 除外；中控选定模型后，其官方 SDK 可作为可选依赖）。图形界面原先不做，现在由桌面客户端提供（见 `docs/client.md`）；npm 依赖只放在 `desktop/` 目录下。
+**不做**：常驻服务、sebland 自动合并到主分支（要合并时由你操作，或者交给你指定的 agent，见 `docs/client.md` 第 7 节）、多用户、Windows/Linux 支持、第三方 Python 依赖（测试用的 pytest 除外；中控用的 DeepSeek 接口与 OpenAI 兼容，用标准库直接调）。图形界面原先不做，现在由桌面客户端提供（见 `docs/client.md`）；npm 依赖只放在 `desktop/` 目录下。
 
 ## 2. 已定决策
 
@@ -30,7 +30,7 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 隔离 | 实现阶段一律在任务专属的 worktree 和分支里进行 | 已确认 |
 | 设计闸门 | 设计无问题时自动进入实现（`design_gate = "auto"`），可配置为 `"always"` | 默认值，待确认 |
 | 自动提交 | 实现完成后，在任务分支上自动提交一次 | 默认值，待确认 |
-| 合并 | 永远不自动合并，由我手动合并 | 已确认 |
+| 合并 | sebland 永远不自动合并。流水线任务由我手动合并；对话里可以由我交给指定的 agent 去合并（`docs/client.md` 第 7 节） | 已确认；对话部分用户已确认（2026-12-10） |
 | CLI 提示词传入 | Claude `-p` 与 Codex `exec -` 均使用 stdin | 2026-12-09 已实测 |
 | Codex Git 权限 | workspace-write 中可测试和读 Git 状态，Git 暂存被沙箱拒绝；提交由 sebland 执行 | 2026-12-09 已实测 |
 | Codex 信任与审批参数 | 不使用 `--trust` 或 `--approve-for-me`，显式指定 workspace-write | 本机 help 与官方文档已核对 |
@@ -39,8 +39,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | M1 前台入口 | `run ID` 必须带 `--fg`；缺少时提示后台将在 M3 提供并退出 2 | 用户已确认（2026-12-09） |
 | M2 范围 | answer、approve、retry、stop、accept、reject、clean 都在 M2；answer/approve/retry 之后在前台继续运行，M3 再改为后台 | 用户已确认（2026-12-09） |
 | 桌面客户端 | Electron 桌面壳 + React/Vite 界面（TypeScript）+ Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
-| 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；@ 多个 agent 时并行；改动不自动提交 | 用户已确认（2026-12-09） |
-| 中控 | 先留 provider 接口，具体模型由用户以后选定；选定前不启用，没有 @ 的消息发给上一个回复的 agent | 用户已确认（2026-12-09） |
+| 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；中控启用前 @ 多个 agent 时并行，启用后交给中控安排；sebland 不自动提交，提交、合并由你操作或交给你指定的 agent | 用户已确认（2026-12-09；2026-12-10 补充） |
+| 中控 | 用 DeepSeek 的 `deepseek-v4-pro`；M7 完成前不启用，没有 @ 的消息发给上一个回复的 agent。启用后的消息分配、信息传递、提交与合并、读文件规则见 `docs/client.md` 第 2 节 | 用户已确认（2026-12-10） |
 | agent 的个人设置 | 对话中的 agent 沿用本机 CLI 的个人设置（Claude 的设置、插件和 MCP；Codex 的 `config.toml`），agent 之间的差别只靠每次运行叠加的参数。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-09） |
 | Codex 的对话运行 | 对话中的 Codex agent 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-09） |
 | @ 调用 agent | 对话中从输入框弹出的 @ 列表里选中 agent 才算调用，直接打出来的 `@名字` 只是普通文字。详见 `docs/client.md` 第 6.1 节 | 用户已确认（2026-12-10） |
@@ -819,4 +819,4 @@ auto_commit = true
 2. 第一轮用哪个真实仓库试跑。
 3. 手机接续的外网访问方式：随手机接续一起延后。
 4. 是否需要统计每次运行的成本和 token（Claude 的 JSON 输出带有费用信息，〔实测〕后决定）。
-5. 中控用哪家的模型 API（M7 之前定，见 `docs/client.md` 第 8.3 节）。
+5. 中控用哪家的模型 API：已定（2026-12-10），DeepSeek 的 `deepseek-v4-pro`，见 `docs/client.md` 第 8.3 节。
