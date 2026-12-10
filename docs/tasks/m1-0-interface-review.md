@@ -1,6 +1,6 @@
 # M1-0 真实 CLI 实测与模块接口
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m1-interface` · `/Users/xinjielin/.codex/worktrees/m1-interface/sebLand`
 - **依据**：`docs/architecture.md` 第 4、5.6、7、9、12、13 节；M0 代码（`src/sebland/`）
@@ -62,12 +62,12 @@
 
 ### 验收
 
-- [ ] 交接中的〔实测〕记录逐项给出命令、版本、退出码、结论；第 7.2、7.3 节已按结论更新，不再有未确认的〔实测〕标记（确实无法确认的，写明原因和暂定做法）
-- [ ] 第 7.8 节覆盖上面列出的全部内容；函数签名、数据类字段、异常名明确到可以直接照着写代码
-- [ ] A 和 B 只依赖 7.8 节和 M0 已有代码，彼此不依赖；共享文件（`tests/conftest.py`、假 CLI）的归属与 A、B 卡一致
-- [ ] 7.8 节与第 5、6、9 节以及 M0 的 `save_state`、`append_event`、`TaskLock` 没有冲突
-- [ ] 「待确认」中的项目全部得到用户答复
-- [ ] Claude 按设计角色审核通过后，由用户合并到 main；A、B 从合并后的 main 开始
+- [x] 交接中的〔实测〕记录逐项给出命令、版本、退出码、结论；第 7.2、7.3 节已按结论更新，不再有未确认的〔实测〕标记（确实无法确认的，写明原因和暂定做法）
+- [x] 第 7.8 节覆盖上面列出的全部内容；函数签名、数据类字段、异常名明确到可以直接照着写代码
+- [x] A 和 B 只依赖 7.8 节和 M0 已有代码，彼此不依赖；共享文件（`tests/conftest.py`、假 CLI）的归属与 A、B 卡一致
+- [x] 7.8 节与第 5、6、9 节以及 M0 的 `save_state`、`append_event`、`TaskLock` 没有冲突
+- [x] 「待确认」中的项目全部得到用户答复
+- [x] Claude 按设计角色审核通过后，由用户合并到 main；A、B 从合并后的 main 开始
 
 ## 待确认
 
@@ -76,7 +76,7 @@
 
 ## 交接
 
-- **分支与提交**：执行分支 `codex/m1-interface`，worktree `/Users/xinjielin/.codex/worktrees/m1-interface/sebLand`，基线 `980574f`。本卡与架构在同一提交中交付，提交说明为 `docs: record M1 CLI probes and module interfaces`；实际 SHA 见本卡所在提交。
+- **分支与提交**：执行分支 `codex/m1-interface`，worktree `/Users/xinjielin/.codex/worktrees/m1-interface/sebLand`，基线 `980574f`。本卡与架构的交付提交 `d5fbea8` 已快进合入 `main`。
 - **〔实测〕记录**（命令 / 版本 / 退出码 / 结论）：
   - 本轮版本：Claude Code `2.1.341`、Codex CLI `0.174.0-alpha.17`。初始干净环境 auth status 为未登录；用户完成登录后重查为 `loggedIn=true`、退出码 0，再执行模型探测。未读取或记录令牌。
   - 本机探测根目录（下称 P）：`/private/var/folders/_l/dnc6llsd56v33cq84dww29cr0000gn/T/sebland-m1-0-3fajzjeq`。一次性 repo 为 `P/repo`，开发客户端规定下的探测 worktree 为 `/Users/xinjielin/.codex/worktrees/m1-cli-probe-3fajzjeq/probe`；主分支初始提交为 `7219d1d9ee213bf991d77970e7d5f92cd78aa99a`。源文件和 unittest 都只在该一次性仓库。
@@ -104,4 +104,5 @@
   - 在任务 worktree 调用真实 Claude Code，按其自动加载的系统设计角色，只读检查当前两份文档 diff，并交叉核对 M0 与 A/B/C 卡；未写文件或操作 Git。命令为同上 stdin/plan/JSON schema 形式，限额 `--max-budget-usd 1.00 --max-turns 10`，实际参数和原始输出在 `P/claude-design-review/`。
   - 退出 **0**，耗时 **39.518s**，外层 subtype=success、is_error=false；结构化审核结果 status=done、questions=[]，结论为「审核通过，没有阻塞问题」。本次审核费用字段为 $0.4077192。
   - 非阻塞建议中，已在架构明确只读 diffstat 的 optional-locks 和非 created 的 run 返回 4。其余关于 outcome 取值说明、目录布局耦合、正常退出后残留子进程的建议留作后续实现关注；本卡不扩充第 5、6 节、不擅自增加正常结束后的强杀策略。审核完整意见保留在本机日志中。
-- **未完成 / 下一步**：本卡交付范围已完成，待用户验收并合入 main；没有未答复的本卡待确认项。A/B 从合入后的同一个 main 提交并行开始，不能从本任务分支直接分出。C 的默认策略与真实试跑目标仍由 C 卡跟踪。本卡未合入 main，未启动 A/B 实现。
+- **验收与合并（2026-12-09）**：用户确认 M1-0 验收通过并授权合并。`main` 由 `980574f` 快进至 `d5fbea8`，合并前差异检查通过。验收状态与任务索引随后同步更新。
+- **未完成 / 下一步**：M1-0 已完成。M1-A 和 M1-B 等待分别派活，从包含本次验收记录的同一个 `main` 提交并行开始。C 的默认策略和真实试跑目标由 C 卡跟踪。
