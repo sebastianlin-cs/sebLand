@@ -47,6 +47,7 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | Codex agent 的插件和 MCP | 对话中的 Codex agent 沿用个人设置里的全部插件和 MCP，不默认禁用；单个 agent 可以用 `extra_args` 关掉。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-10） |
 | Claude 的文件改动事件 | 对话中 Claude 写文件的工具成功后才发 `file.change`，被拒绝或出错的不发，与 Codex 一致。详见 `docs/client.md` 第 9.4 节 | 用户已确认（2026-12-10） |
 | agent 的额外参数 | 对话 agent 的 `extra_args` 用黑名单：拦下危险的参数和 sebland 自己控制的参数，其余放行。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-10） |
+| Codex 代码模式的工具调用 | 对话中 Codex 在代码模式里嵌套的命令和文件改动，App Server 不一定发通知，界面可能看不到；暂时接受，改动统计照常按 git 计算。详见 `docs/client.md` 第 9.4 节 | 用户已确认（2026-12-10） |
 | 中断后继续 | `run` 也接受「running 且锁空闲」（中断）的任务，从当前阶段继续 | 用户已确认（2026-12-09） |
 | stop | runner 写 `runner.pid`；stop 向 runner 发 SIGTERM，由持锁的 runner 自己清理并写 failed/stopped | 用户已确认（2026-12-09） |
 | 非终端的确认 | 需要输入 `y` 确认的操作（`retry --reset`）在非终端里直接拒绝，退出码 2 | 用户已确认（2026-12-09） |
@@ -93,6 +94,7 @@ sebLand/
       runner.py           # 后台对话运行、停止与进程恢复
       claude.py           # Claude 对话命令与 stream-json 映射
       codex.py            # Codex App Server 握手、事件映射、取消和后代清理
+      watch.py            # 推送流对事件、运行和关联任务的增量检查
     paths.py              # SEBLAND_HOME 与各种路径
     config.py             # 读 config.toml（tomllib），带默认值
     ids.py                # 任务编号分配
@@ -121,7 +123,7 @@ sebLand/
 
 流水线依赖方向为 `cli / serve → taskops → runner → adapters / gitops / verify → state / taskfile / events / lock → paths / config`。`state.py` 不依赖 adapters。
 
-HTTP 通过 `serve → chat.service` 操作会话，`cli` 的后台子命令进入 `chat.runner`。这两个对话模块共用 `chat.store`、`chat.agents`、`chat.git`，`chat.runner` 用 `chat.context` 组装输入，按 runtime 调用 `chat.claude` 或 `chat.codex`，统一保存会话游标、结果和终态。两种运行时共用 `chat.context` 的工具数据长度限制。对话和流水线共用 `gitops`、`background`、进程清理和环境变量白名单。
+HTTP 通过 `serve → chat.service` 操作会话，`cli` 的后台子命令进入 `chat.runner`。这两个对话模块共用 `chat.store`、`chat.agents`、`chat.git`，`chat.runner` 用 `chat.context` 组装输入，按 runtime 调用 `chat.claude` 或 `chat.codex`，统一保存会话游标、结果和终态。两种运行时共用 `chat.context` 的工具数据长度限制。对话和流水线共用 `gitops`、`background`、进程清理和环境变量白名单。`serve` 的两条推送流用 `chat.watch` 只读新增的事件、还没结束的运行和关联任务的状态，不重读全部历史。
 
 ## 5. 数据与文件
 

@@ -1,6 +1,6 @@
 # M5b Codex 的对话运行（App Server）
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5b-codex-chat` · `/Users/xinjielin/.codex/worktrees/m5b-codex-chat/sebLand`
 - **依据**：`docs/client.md` v0.5，以第 5.2 节（App Server 的启动、续接、停止、结果）和第 9.4 节（Codex 的映射、用量）为准；另见第 5 节（agent 配置、`extra_args` 的校验）、第 6 节（对话与运行）、第 7 节（工作目录与并发）、第 9.6 节（数据目录）。M4b 卡的 D1–D10，样本 `docs/probes/m4b/codex-app-server-d4.jsonl`。`docs/architecture.md` 第 7.7 节（超时与取消）、第 7.8 节（环境变量白名单）、第 8 节（锁与后台运行）、第 14 节（安全边界）
@@ -133,34 +133,34 @@
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过，耗时少于 75 秒；结束后没有遗留的 serve、runner、假 CLI、假 App Server 进程，也没有假 App Server 起的后代进程。`git diff main...HEAD -- tests/` 只有新增的文件、`conftest.py` 里新加的 fixture、`fake_claude_chat.py` 里新加的场景，以及「测试」一节允许的 `test_m5a_serve.py` 的两处
-- [ ] 用假 App Server 回放 D4 样本：
+- [x] `uv run pytest` 全部通过，耗时少于 75 秒；结束后没有遗留的 serve、runner、假 CLI、假 App Server 进程，也没有假 App Server 起的后代进程。`git diff main...HEAD -- tests/` 只有新增的文件、`conftest.py` 里新加的 fixture、`fake_claude_chat.py` 里新加的场景，以及「测试」一节允许的 `test_m5a_serve.py` 的两处
+- [x] 用假 App Server 回放 D4 样本：
   - argv 和进程的 cwd 符合第 5.2 节；
   - 收到的请求依次为 initialize（带 experimentalApi）、initialized、skills/extraRoots/set、thread/start、turn/start；
   - thread/start 和 thread/resume 都不带 `cwd`；
   - 事件、`reply.md`、run.json、`usage` 与第 9.4 节一致。
-- [ ] 续接与新开：
+- [x] 续接与新开：
   - 第二次 @ 用 thread/resume，`threadId` 相同，不带 `developerInstructions`（除非试跑证明需要带），并重新设了 skills；
   - reset、配置哈希变化、切换成 worktree 之后，改用 thread/start，并出 `notice`；
   - 新开时 `usage_base` 为 0。
-- [ ] 用量：本次用量 = 本轮最后一次 total − 基线；done、failed 更新基线；stopped 不出用量、不更新基线，它的用量算进下一次运行
-- [ ] 停止：
+- [x] 用量：本次用量 = 本轮最后一次 total − 基线；done、failed 更新基线；stopped 不出用量、不更新基线，它的用量算进下一次运行
+- [x] 停止：
   - 运行中的：停止后发了带 turnId 的 `turn/interrupt`，记为 stopped，进程组和后代都已清理；
   - App Server 不回应时，2 秒后发 SIGTERM；
   - 排队中的：停止后直接记为 stopped，没有 running；
   - 停止已结束的运行返回 409。
-- [ ] 失败：
+- [x] 失败：
   - 进程在 `turn/completed` 之前退出（退出码 0），记为 failed，error 带退出码和 stderr 的最后几行；
   - 返回的 cwd 或沙箱不对，记为 failed，进程已结束；
   - 超时记为 failed。
-- [ ] 服务端的请求：审批请求回 decline（`id` 相同），记进 denials 并出 `notice`；未知请求回 JSON-RPC 错误，并出 `notice`
-- [ ] 写锁跨 runtime：同一个工作目录里，Codex 和 Claude 的两个可写运行不重叠（用事件时间戳断言）；同时进行的只读运行不受影响
-- [ ] `extra_args`：
+- [x] 服务端的请求：审批请求回 decline（`id` 相同），记进 denials 并出 `notice`；未知请求回 JSON-RPC 错误，并出 `notice`
+- [x] 写锁跨 runtime：同一个工作目录里，Codex 和 Claude 的两个可写运行不重叠（用事件时间戳断言）；同时进行的只读运行不受影响
+- [x] `extra_args`：
   - 第 5 节清单里的每一种写法，保存时都返回 422 并指出参数；
   - `-c features.plugins=false`、`--disable <FEATURE>` 这类允许的参数能保存，并传给 App Server；
   - 磁盘上不合格的配置，让运行记为 failed，CLI 没有启动。
-- [ ] Claude 的 `file.change`：被拒绝或出错的 Write 不出 `file.change`，也不出「工作目录之外」的 `notice`；成功写入的新文件，kind 为 create
-- [ ] 真实试跑（临时仓库、临时 `SEBLAND_HOME`、真实的 codex）：
+- [x] Claude 的 `file.change`：被拒绝或出错的 Write 不出 `file.change`，也不出「工作目录之外」的 `notice`；成功写入的新文件，kind 为 create
+- [x] 真实试跑（临时仓库、临时 `SEBLAND_HOME`、真实的 codex）：
   - **新开**：可写的 @codex 新开会话，改文件并跑测试，`changed_files` 正确，有 `file.change` 和 `usage`；
   - **续接**：第二次 @ 续接同一个线程，角色说明和 agent 的 skill 都仍然生效（在 `instructions.md` 和 `skills/` 里各放一条容易检查的要求，交接里写明怎么查的）；
   - **只读**：一个只读的 Codex agent 写不了文件；
@@ -168,8 +168,8 @@
   - **停止**：在一条长命令执行时停止，3 秒内变成 stopped，`ps` 查不到残留；下一次 @ 仍接着同一个线程；
   - **全局配置**：试跑前后 `~/.codex/config.toml` 和 `~/.claude/settings.json` 的哈希都不变，特别是在可写的新开和续接之后；
   - **用量**：交接里列出每次运行的用量。
-- [ ] 用 `npm run dev` 接上本分支的服务（`SEBLAND_DESKTOP_BACKEND`）：从 @ 列表选 Codex agent 发消息，能看到实时的文字、命令和文件改动的卡片，并且能停止
-- [ ] README 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及负责文件
+- [x] 用 `npm run dev` 接上本分支的服务（`SEBLAND_DESKTOP_BACKEND`）：从 @ 列表选 Codex agent 发消息，能看到实时的文字、命令和文件改动的卡片，并且能停止
+- [x] README 只写实际跑过的命令；`git diff --stat main...HEAD` 只涉及负责文件
 
 ## 待确认
 
@@ -178,7 +178,31 @@
 2. **`extra_args` 的校验**（契约修改）：`codex app-server` 接受 `--startup-sign-out` 等参数，M5a 只拦了关闭沙箱的参数。
    - **答复**（2026-12-10）：用户决定用黑名单，拦下危险的参数和 sebland 自己控制的参数，其余放行。已写进 `docs/client.md` v0.5 第 5 节。
 
-（执行中有新问题写在这里）
+### Claude 审核 `codex/m5b-codex-chat`（2026-12-10，审核时 HEAD 为 `f8db506`）
+
+`codex/m5b-codex-chat` 从 `384cb13` 开始，用一个提交 `f8db506` 完成，只涉及负责文件。`tests/` 下除了新文件，只有 `conftest.py` 新加的两个 fixture、`fake_claude_chat.py` 新加的场景，以及 `test_m5a_serve.py` 里 Codex 的那一行断言。
+
+- 在 worktree 里 `uv run pytest` 189 项通过（58.3 秒），没有遗留进程。与 M5c 一起合入 main 后重跑：195 项通过（64.5 秒）。重跑时在 PATH 最前面放了一个会记录调用的假 `codex`，整套测试都没有调用它，说明测试没有用到本机真实的 Codex。
+- 合入后，用 M6b 的 `desktop/tests/http.test.ts` 接 main 上的真实服务：3 项通过，另外 4 项只适用于假服务，按设计跳过。
+- 对照第 5、5.2、9.4 节看了代码：
+  - 启动参数、握手顺序、thread/start 和 thread/resume 的参数都符合第 5.2 节：两者都不传 `cwd`，续接不传角色说明；返回的 cwd 或沙箱不符时结束运行。回放测试逐字段断言了这些请求。
+  - `turn/started` 比 `turn/start` 的返回先到时，也能认出本轮；续接时重放的历史用量在本轮开始之前到达，不会算进来。
+  - 停止：先发 `turn/interrupt`，2 秒内没有 `turn/completed` 就结束进程组；停止不会被误记为失败。命令开始时、停止前、关闭前都记下 App Server 的后代，退出后按启动时间核对，再终止。
+  - 用量按 total − 基线计算；只有 done、failed 更新基线，新开会话的基线为 0。
+  - `extra_args` 的黑名单符合 v0.5 第 5 节，`-c` 的四种写法都能认出；磁盘上不合格的配置会让运行失败，不启动 CLI。
+  - Claude 的 `file.change` 等到成功的 `tool_result` 才发，kind 在 `tool_use` 时就判断好。
+- 真实试跑：Claude 看了留在本机临时目录的 `raw.jsonl` 和对应的 Codex 会话记录，用来核实下面第 1 条。其余结论以交接为准：续接后角色说明和 skill 都生效，试跑前后两份全局设置的哈希不变。
+
+**必须改**：无。
+
+**发现与建议**：
+
+1. **代码模式里的工具调用可能看不到**（第 9.4 节）：Codex 现在常用代码模式，先调用一个执行 JavaScript 的 `exec` 工具，再在代码里调用 `exec_command`、`apply_patch`。这些嵌套的调用，App Server 有时转成 `commandExecution`、`fileChange` 通知，有时完全不发。试跑中只读那一轮的 `touch` 和一次 `sleep` 都没有任何 item 通知，Codex 的会话记录里却有。协议里 thread/start 的 `experimentalRawEvents` 能发原始的 Responses 条目，但注明只供内部使用；单个进程加 `--disable code_mode_host` 也许能退回普通的命令工具。两者都没有实测。用户 2026-12-10 决定暂时接受，写进了 `docs/client.md` v0.6 第 9.4 节。改动统计和 diff 照常按 git 计算，不受影响。
+2. **真实试跑在 `~/.claude/projects/` 留下了会话日志**：卡上「不要动」只给 Codex 的会话历史开了例外，却又要求先 @claude 再 @codex。这是卡写漏了，不是实现的问题。用户在 M5a 时同意过 Claude 写正常的会话历史；日志留在原处，用户需要时可以删掉。
+3. **按测试名自动启用假 Codex 的 fixture**（低优先级）：卡只允许改 `test_m5a_serve.py` 的断言，所以 `conftest.py` 里加了一个 autouse 的 fixture，按测试名给那一条测试接上假 App Server。能用，但不容易发现。以后改到 `test_m5a_serve.py` 时，把它直接写进那条测试的参数，去掉 autouse。
+4. **测试耗时**：合入后全套 64.5 秒，离 75 秒的上限不远了。以后的卡要么调高上限，要么先给慢的测试提速。
+
+**结论**：通过。用户 2026-12-10 决定合入，main 快进到 `f8db506`，没有推送。
 
 ## 交接
 

@@ -1,6 +1,6 @@
 # M5c 推送流的开销
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5c-stream-cost` · `/Users/xinjielin/.codex/worktrees/m5c-stream-cost/sebLand`
 - **依据**：`docs/client.md` v0.5 第 9.5 节（实时推送），以及第 9.3 节里 `Thread.status` 和会话关联任务的规则；M5a 卡里 Claude 审核的建议 1（`docs/tasks/m5a-serve.md`）
@@ -58,19 +58,37 @@ M5a 审核时的实测：临时 `SEBLAND_HOME`，每个会话的 `events.jsonl` 
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过，耗时少于 75 秒；没有遗留进程。`git diff main...HEAD -- tests/` 只有新增的文件
-- [ ] 有测试证明开销不随历史增长：准备一个有 2 万条事件、200 个已结束运行的会话，第一次检查之后，没有新事件时的检查既不读 `events.jsonl` 的内容，也不读已结束运行的 run.json（例如数打开文件的次数）。会话流和 `/api/stream` 都要测
-- [ ] 推送照常：
+- [x] `uv run pytest` 全部通过，耗时少于 75 秒；没有遗留进程。`git diff main...HEAD -- tests/` 只有新增的文件
+- [x] 有测试证明开销不随历史增长：准备一个有 2 万条事件、200 个已结束运行的会话，第一次检查之后，没有新事件时的检查既不读 `events.jsonl` 的内容，也不读已结束运行的 run.json（例如数打开文件的次数）。会话流和 `/api/stream` 都要测
+- [x] 推送照常：
   - 新事件 1 秒内出现在会话流里；
   - 对 runner 发 `kill -9` 后，开着的流 1 秒内收到 failed 的终态 `run.status` 和变化后的 `thread.status`；
   - 关联任务的状态变化（包括中断）推 `task.update`，`/api/stream` 推 `thread.status` 和 `notify`；
   - 新建的会话会出现在 `/api/stream` 里。
-- [ ] 交接里记下实测：1 个和 10 个会话（每个 2 万条事件）时，会话流和 `/api/stream` 每次检查的耗时，包括改之前（M5a：35 毫秒、357 毫秒）和改之后。改之后都在 5 毫秒以内
-- [ ] `git diff --stat main...HEAD` 只涉及负责文件
+- [x] 交接里记下实测：1 个和 10 个会话（每个 2 万条事件）时，会话流和 `/api/stream` 每次检查的耗时，包括改之前（M5a：35 毫秒、357 毫秒）和改之后。改之后都在 5 毫秒以内
+- [x] `git diff --stat main...HEAD` 只涉及负责文件
 
 ## 待确认
 
-（执行中有新问题写在这里）
+### Claude 审核 `codex/m5c-stream-cost`（2026-12-10，审核时 HEAD 为 `a6f884a`）
+
+`codex/m5c-stream-cost` 从 `384cb13` 开始，用一个提交 `a6f884a` 完成，只涉及 `serve.py`、新模块 `chat/watch.py`、新测试和本卡。
+
+- 在 worktree 里 `uv run pytest` 183 项通过（52.9 秒），没有遗留进程。与 M5b 一起合入 main 后重跑：195 项通过（64.5 秒）。
+- Claude 用 M5a 审核时的数据重新计时：每个会话 2 万条 `text.delta`，另加 200 个已结束的运行；直接调用 `ThreadWatch`，不含 HTTP 和等待间隔。第一次读取之后，`/api/stream` 每次检查的中位数在 1 个会话时为 0.038 毫秒，10 个会话时为 0.104 毫秒，最大 0.242 毫秒。M5a 审核时，1 个会话的会话流每次要 35 毫秒，10 个会话的 `/api/stream` 每次要 357 毫秒。与交接的实测一致。
+- 对照第 9.5 节看了代码：
+  - 每条连接为每个会话记住读到的位置，只在 `events.jsonl` 变长时往后读；文件被替换或变短时从头重建。
+  - 只对还没有终态的运行调 `read_run`，所以 runner 意外退出的运行照样会被补记为 failed；运行结束的通知不会重复发。
+  - 任务的 `state.json` 没变就不重读；运行中的任务每次检查都看任务锁，「中断」照样能推送。
+  - 推送的帧、补发、心跳都没有变。
+
+**必须改**：无。
+
+**建议**（低优先级，M5a 起就有，不是本卡引入的）：为了判断「中断」，推送流每次检查都会对运行中的任务短暂拿一下任务锁，拿不到就算正常运行。后台 runner 拿锁时会在 1 秒内重试，不受影响。但 `taskops.start` 只试一次，恰好撞上时会报「任务正在运行」：桌面上点「继续」，或者回答、批准、重试之后接着启动 runner，会返回 409；命令行的 `sebland run` 也一样。推送流每次拿锁的时间很短，撞上的概率很小，失败后再点一次即可。以后改到这里时，让 `taskops.start` 像 `_run_internal` 一样短暂重试。
+
+**架构文档**：按交接的请求，Claude 在合并时把 `chat/watch.py` 补进了 `docs/architecture.md` 第 4 节。
+
+**结论**：通过。用户 2026-12-10 决定合入，合并提交 `b9bee23`，没有推送。
 
 ## 交接
 
