@@ -441,6 +441,7 @@ class CLITimeoutError(TimeoutError):
 
 AGENT_ENV_ALLOWLIST: tuple[str, ...] = (
     "HOME", "PATH", "TMPDIR", "USER", "LOGNAME", "SHELL", "LANG", "TERM",
+    "CODEX_HOME", "CLAUDE_CONFIG_DIR",   # CLI 自己的配置目录，不是会话标记
 )  # 另外放行所有 LC_* 和 SEBLAND_FAKE_* 开头的变量
 
 def build_agent_env(
@@ -465,7 +466,7 @@ class Adapter(Protocol):
 - 适配器按「非零进程退出 → Claude 明确的逻辑错误封装 → 提取结构化结果 → schema 校验」顺序处理，避免失败输出缺少结果字段时误报 bad_output。
 - Claude 按第 7.2 节用 stdin、plan、JSON schema 和任务目录访问参数调用；任务目录是 C 传入 `run_dir` 的两级父目录（`tasks/ID/runs/design-N` → `tasks/ID`）。Codex 按第 7.3 节用 cwd 作为 `-C`，把 schema 写到 `run_dir/schema.json`，最终结果从 `run_dir/last.json` 读取。两者返回经过校验的 StageResult。
 - 可选 model、Claude 预算、extra_args、timeout 取现有配置。不得把本机探测 Python 路径、日志目录或账号信息写死到实现中。
-- **环境变量（白名单）**：`run_cli()` 只用调用方传入的 `env` 启动子进程，不再合并 `os.environ`。两个适配器一律传 `build_agent_env(config.<agent>.env_passthrough)`。`build_agent_env()` 从 `source`（默认 `os.environ`）中只取：`AGENT_ENV_ALLOWLIST` 中的变量、所有 `LC_*`、所有 `SEBLAND_FAKE_*`，以及 `passthrough` 中列出的变量名；`source` 里没有的就跳过。这与 M1-0 实测用的环境一致。外层 agent 会话的变量（例如 `CLAUDECODE`、`CLAUDE_CODE_*`、`ANTHROPIC_BASE_URL`、`CODEX_*`）因此不会被继承；用户确实需要的变量（例如代理、`ANTHROPIC_API_KEY`、`CODEX_HOME`）写进配置的 `env_passthrough`。
+- **环境变量（白名单）**：`run_cli()` 只用调用方传入的 `env` 启动子进程，不再合并 `os.environ`。两个适配器一律传 `build_agent_env(config.<agent>.env_passthrough)`。`build_agent_env()` 从 `source`（默认 `os.environ`）中只取：`AGENT_ENV_ALLOWLIST` 中的变量、所有 `LC_*`、所有 `SEBLAND_FAKE_*`，以及 `passthrough` 中列出的变量名；`source` 里没有的就跳过。这与 M1-0 实测用的环境一致。外层 agent 会话的变量（例如 `CLAUDECODE`、`CLAUDE_CODE_*`、`ANTHROPIC_BASE_URL`、`CODEX_*`）因此不会被继承；`CODEX_HOME`、`CLAUDE_CONFIG_DIR` 是两个 CLI 自己的配置目录，默认放行。用户确实需要的其他变量（例如代理、`ANTHROPIC_API_KEY`）写进配置的 `env_passthrough`。
 
 #### B：worktree、提交与 diffstat
 

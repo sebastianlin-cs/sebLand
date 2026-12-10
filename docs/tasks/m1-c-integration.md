@@ -60,6 +60,36 @@
 - **真实试跑目标**：开始真实试跑前，由用户指定仓库的绝对路径、base 分支、任务目标和验收命令。未指定前，不要拿 sebLand 本身或用户的其他项目来试跑。——待用户确认
 - **前台运行时按 Ctrl-C**（来自 M1-0 补审的建议）：runner 捕获 `KeyboardInterrupt`，此时 A、B 已经清理了子进程组；runner 仍持有锁，按第 6 节「stop → failed」写入 `error.kind = "stopped"` 和 `stopped` 事件，然后以退出码 130 退出。需要加一个验收：用子进程运行慢场景的 `run --fg`，发 `SIGINT` 后任务进入 failed/stopped，假 CLI 进程已不存在。——待用户确认
 
+### Claude 审核 `codex/m1`（2026-12-09，审核时 HEAD 为 `e7e83ae`）
+
+`codex/m1` 在一个分支里串行完成了 A、B、C，基线是 `b61826a`，比第 7.8 节的修订（`fe6768f`，用户已确认）早。审核时实际运行了 `uv run pytest -q`：126 项通过，耗时 22.6 秒。真实试跑记录完整，原仓库不受影响，可信。
+
+整体质量好。超出卡面要求的地方有：
+- `run_cli()`、`run_verify()` 已经在 `except BaseException` 时清理进程组，正好就是修订后第 7.8 节的要求；
+- runner 把 Ctrl-C 记为 `failed/stopped`，退出码 130；
+- `extra_args` 不能覆盖安全相关的参数；
+- git 调用前清除 `GIT_DIR` 等变量；
+- 只允许在任务专属 worktree 里提交。
+
+**必须改**（合并到 main 之前）
+
+1. **环境变量改为白名单**（第 7.8、11 节，2026-12-09 用户已确认）：现在的 `_agent_environment()` 是黑名单，只去掉了 `CLAUDECODE`、`CLAUDE_CODE_ENTRYPOINT`、`CLAUDE_CODE_SESSION_ID` 和部分 `CODEX_*`。在 Claude 桌面 app 的终端里运行时，`ANTHROPIC_BASE_URL`（指向 app 内部代理）、`CLAUDE_CODE_MESSAGING_TOKEN`、`CLAUDE_CODE_CHILD_SESSION` 等三十多个变量仍会传给 CLI。请按修订后的第 7.8 节实现：
+   - `AGENT_ENV_ALLOWLIST`、`build_agent_env()`；
+   - `run_cli()` 加必填参数 `env`；
+   - 配置项 `env_passthrough`；
+   - M1-A 卡新增的三条验收。
+2. **补上被打断时清理的测试**：代码已经有了，但测试里没有任何 `KeyboardInterrupt` / `SIGINT` 用例。请补：
+   - M1-A、M1-B 卡新增的「被打断时清理」验收各一条，要断言子进程和孙进程都已结束；
+   - runner 收到 Ctrl-C 后进入 `failed/stopped`、退出码 130、没有提交、没有执行验收。
+
+**建议**
+
+- **默认白名单加两项**：现在的测试保留了 `CODEX_HOME`、`CLAUDE_CONFIG_DIR`，这是对的。这两个是 CLI 自己的配置目录，不是外层会话的标记。建议直接把它们加进 `AGENT_ENV_ALLOWLIST`，用户就不用自己写进 `env_passthrough`。这需要改第 7.8 节，由 Claude 在本分支合并前一起改。——用户已确认（2026-12-09），第 7.8 节 `AGENT_ENV_ALLOWLIST` 已加入这两项
+- **验收命令留下的后台进程**：`run_verify()` 正常结束后，验收命令用 `&` 启动的进程还在（补审时提过）。可以留给 M2。
+- **试跑记录措辞**：交接里前面说「修复减法错误」，后面说「修复加法」，请统一一下。
+
+**合并步骤**：先把 `claude/m1-0-review` 合入 main。然后 Codex 在 `codex/m1` 中合并 main：`docs/tasks/m1-c-integration.md` 会有一处冲突，两边的内容都要保留。接着按上面两条必须改完成修改，重跑测试，更新交接。最后由用户验收、合并。
+
 ## 交接
 
 - **分支与提交**：
