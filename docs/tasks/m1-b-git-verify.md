@@ -1,6 +1,6 @@
 # M1-B Git 隔离与独立验收
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex B（与 A 不同的独立开发会话）
 - **分支 / worktree**：`codex/m1-git-verify` · `/Users/xinjielin/.codex/worktrees/m1-git-verify/sebLand`
 - **依据**：`docs/architecture.md` 第 5.4、7.3、7.4、7.7、**7.8（模块接口）**、11、14 节

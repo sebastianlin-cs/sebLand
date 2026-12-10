@@ -1,6 +1,6 @@
 # M1-C 前台主链路集成与真实试跑
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（可以是 A 或 B 的会话，也可以新开；A、B 都已合入 main 后才开始）
 - **分支 / worktree**：`codex/m1-integration` · `/Users/xinjielin/.codex/worktrees/m1-integration/sebLand`
 - **依据**：`docs/architecture.md` 第 5–14 节中属于 M1 的部分，重点是第 7.1、7.8、9、13 节
@@ -90,6 +90,8 @@
 - **试跑记录措辞**：交接里前面说「修复减法错误」，后面说「修复加法」，请统一一下。
 
 **合并步骤**：先把 `claude/m1-0-review` 合入 main。然后 Codex 在 `codex/m1` 中合并 main：`docs/tasks/m1-c-integration.md` 会有一处冲突，两边的内容都要保留。接着按上面两条必须改完成修改，重跑测试，更新交接。最后由用户验收、合并。
+
+**复审结论（2026-12-09）**：两条必须改都已完成（`35213c5`）。白名单按第 7.8 节实现；`run_cli()`、`run_verify()` 和 `run --fg` 各有一条发送真实 `SIGINT` 的测试，并核对了子进程和孙进程都已退出。Claude 复跑 `uv run pytest -q`：137 项通过，耗时 24.4 秒。审核通过，用户授权由 Claude 合并；`main` 已快进到 `35213c5`。M1 完成。验收命令留下的后台进程这条建议，转给 M2 考虑。
 
 ## 交接
 

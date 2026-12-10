@@ -25,9 +25,9 @@
 | --- | --- | --- |
 | [M0 骨架](m0-skeleton.md) | 已完成 | Codex |
 | [M1-0 真实 CLI 实测与模块接口](m1-0-interface-review.md) | 已完成 | Codex |
-| [M1-A 协议、提示词与 CLI 适配器](m1-a-adapters.md) | 待开始 | Codex A |
-| [M1-B Git 隔离与独立验收](m1-b-git-verify.md) | 待开始 | Codex B |
-| [M1-C 前台主链路集成与真实试跑](m1-c-integration.md) | 待开始 | Codex |
+| [M1-A 协议、提示词与 CLI 适配器](m1-a-adapters.md) | 已完成 | Codex |
+| [M1-B Git 隔离与独立验收](m1-b-git-verify.md) | 已完成 | Codex |
+| [M1-C 前台主链路集成与真实试跑](m1-c-integration.md) | 已完成 | Codex |
 | [M2 人工介入与恢复](m2-intervention.md) | 草稿 | Codex |
 | [M3 后台运行与并行](m3-background.md) | 草稿 | Codex |
 | [M4 手机接续](m4-phone.md) | 草稿 | Codex + 用户 |

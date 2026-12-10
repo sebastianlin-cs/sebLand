@@ -1,6 +1,6 @@
 # M1-A 协议、提示词与 CLI 适配器
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex A（独立开发会话）
 - **分支 / worktree**：`codex/m1-adapters` · `/Users/xinjielin/.codex/worktrees/m1-adapters/sebLand`
 - **依据**：`docs/architecture.md` 第 5.6、7.1–7.3、7.7、**7.8（模块接口）**、10、11、12、14 节
