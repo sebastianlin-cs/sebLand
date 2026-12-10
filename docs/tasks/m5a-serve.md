@@ -1,6 +1,6 @@
 # M5a 本地服务与 Claude 对话
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5a-serve` · `/Users/xinjielin/.codex/worktrees/m5a-serve/sebLand`
 - **依据**：`docs/client.md` v0.4，其中第 9 节是接口契约，以它为准；另见第 4–7 节（概念、agent 配置、对话与运行、工作目录与并发）和第 5.1、9.4 节里 Claude 的部分。`docs/architecture.md` 第 4 节（仓库布局）、第 7.7 节（超时与取消）、第 7.8 节（环境变量白名单）、第 8 节（锁与后台运行）、第 14 节（安全边界）
@@ -129,6 +129,34 @@ src/sebland/
    - **答复**（2026-12-10）：用户同意加 `run` 操作。
 
 2. **真实 Claude 试跑的会话历史**：隔离配置目录没有登录。用户于 2026-12-10 同意使用当前登录，允许 Claude 写入正常会话历史，由试跑核对两份全局设置的哈希。
+
+### Claude 审核 `codex/m5a-serve`（2026-12-10，审核时 HEAD 为 `648883e`）
+
+`codex/m5a-serve` 从 `039bf0b` 开始，用一个提交 `648883e` 完成，`git diff --stat` 只涉及负责文件；`tests/` 下只多了两个新文件，已有测试和 `conftest.py` 都没改。
+
+- 在 worktree 里 `uv run pytest` 177 项通过（47.7 秒）；合入 main 后重跑，177 项通过（48.6 秒）。两次结束后都没有遗留的 serve、runner 或假 CLI 进程。
+- 合入后，用 M6b 的 `desktop/tests/http.test.ts` 接 main 上的真实服务（`SEBLAND_TEST_BACKEND=.venv/bin/sebland`）：3 项通过，另外 4 项只适用于假服务，按设计跳过。
+- 逐个模块对照第 9 节和本卡的要点看了代码：
+  - 每个请求都核对 `Host`，`/api` 另外核对令牌（`hmac.compare_digest`）和 `Origin`；静态文件取真实路径后不能越出 `--ui` 目录。
+  - JSON 先写临时文件再替换；`events.jsonl` 加排他锁追加，读取时核对游标落在行首。
+  - runner 按 agent 和工作目录分别加锁；runner 意外退出时，先按 `child.json` 核对启动时间，再清理进程组。
+  - Claude 的参数符合第 5.1 节，从不使用跳过权限的参数；`extra_args` 不能覆盖 sebland 自己控制的参数。
+  - 上下文按第 6.3 节拼接：单条回复超过 4000 字符截断，总长不超过 2 万字符，不含 agent 自己的回复。
+  - 提交用 `--literal-pathspecs`，并核对路径不越出工作目录。
+
+**必须改**：无。
+
+**建议**：
+
+1. **推送流的开销随历史增长**（第 9.5 节）：每 0.2 秒检查一次，每次检查里，`task_summaries` 都把整个 `events.jsonl` 从头解析一遍，只为找出 `task.created`；`active` 把这个会话每个运行的 run.json 都读一遍；`/api/stream` 对每个会话都这样做。Claude 在本分支实测（临时 `SEBLAND_HOME`，每个会话 2 万条 `text.delta`，约 7.6 MB）：一个会话时，会话流每次检查 35 毫秒；10 个会话时，`/api/stream` 每次检查 357 毫秒，比检查间隔还长，桌面端开着就会一直占满一个 CPU 核。不影响结果，但用得越久越慢。→ 单开 [M5c 卡](m5c-stream-cost.md)。
+2. **被拒绝的写入也会出 `file.change`**（第 9.4 节，Claude 的映射）：实现符合当时的契约，`tool_use` 一出现就发 `file.change`。所以 Claude 往工作目录之外写、被拒绝时，界面也会提示「改了工作目录之外的文件」。要改的是契约：用户 2026-12-10 决定改成工具成功后才发（与 Codex 一致），已写进 `docs/client.md` v0.5，在 M5b 里做。
+3. **Codex agent 的 `extra_args` 只拦了关闭沙箱的参数**（第 5 节、架构第 14 节）：`codex app-server` 还接受 `--startup-sign-out`（会退出 Codex 登录）、`--listen` 和 `--ws-*`（改监听方式）、`--dangerously-bypass-hook-trust` 等参数。用户 2026-12-10 决定用黑名单：拦下危险的参数和 sebland 自己控制的参数，其余放行。已写进 `docs/client.md` v0.5 第 5 节，在 M5b 里做。
+4. **发消息时持锁等 runner 就绪**（低优先级）：`message()` 一直持有全局的改动锁和 `thread.lock`，逐个等每个收件人的 runner 就绪（每个最多 3 秒）。这期间，停止运行和其他会话的发送都要排队。平时就绪只要零点几秒，暂不开卡；界面感觉卡顿时再处理。
+5. **删除项目后 worktree 留在仓库里**（低优先级，第 9.3 节 `DELETE /api/projects`）：worktree 模式的会话建的 `worktrees/t-*` 和 `sebland/t-*` 分支，删除项目后仍登记在原仓库里，界面上却再也找不到。这符合「只删 sebland 的记录，不动项目文件」，但会留下孤立的 worktree。等以后做删除会话、清理 worktree 时一起处理，暂不开卡。
+
+**「待确认」第 2 条**：真实试跑用了当前的 Claude 登录，会话历史写进了 `~/.claude`，这是用户同意过的。交接核对了 `~/.claude/settings.json` 和 `~/.codex/config.toml` 在试跑前后的哈希，都没变。
+
+**结论**：通过。用户 2026-12-10 决定合入，main 快进到 `648883e`，没有推送。
 
 ## 交接
 

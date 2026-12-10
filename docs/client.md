@@ -1,6 +1,6 @@
 # sebLand 客户端与多 agent 协作设计
 
-版本 0.4 · 2026-12-10 · 状态：**接口已定稿**。第 9 节是 M5（本地服务）和 M6（桌面客户端）共同遵守的契约。v0.4 按 M4b 实测补齐了 Codex 的对话运行（第 5.2、9.4 节），按用户决定改了 @ 的规则（第 6.1、9.3 节）
+版本 0.5 · 2026-12-10 · 状态：**接口已定稿**。第 9 节是 M5（本地服务）和 M6（桌面客户端）共同遵守的契约。v0.4 按 M4b 实测补齐了 Codex 的对话运行（第 5.2、9.4 节），按用户决定改了 @ 的规则（第 6.1、9.3 节）。v0.5 按 M5a 的审核和用户决定，把 Claude 的 `file.change` 改为工具成功后才发（第 9.4 节），并定了 `extra_args` 的校验规则（第 5 节）
 
 本文设计 sebLand 的下一阶段：一个本地桌面客户端，用对话的方式指挥多个 agent 协作。命令行、任务流水线、状态文件等核心部分仍以 `docs/architecture.md` 为准，本文只描述在它之上新增的部分。
 
@@ -34,6 +34,8 @@
 | Codex 的对话运行 | 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`（第 5.2 节） | 用户已确认（2026-12-09） |
 | @ 调用 agent | 输入 `@` 后从弹出的列表里选中 agent 才算调用；直接打出来的 `@名字` 只是普通文字（第 6.1、9.3 节） | 用户已确认（2026-12-10） |
 | Codex agent 的插件和 MCP | 全部沿用个人设置，不默认禁用；单个 agent 不需要时用 `extra_args` 关掉（第 5、5.2 节） | 用户已确认（2026-12-10） |
+| Claude 的文件改动事件 | 写文件的工具成功后才发 `file.change`，被拒绝或出错的不发，与 Codex 一致（第 9.4 节） | 用户已确认（2026-12-10） |
+| agent 的额外参数 | `extra_args` 用黑名单：拦下危险的参数和 sebland 自己控制的参数，其余放行（第 5 节） | 用户已确认（2026-12-10） |
 
 ## 3. 总体结构
 
@@ -107,6 +109,10 @@ env_passthrough = []       # 与架构第 7.8 节的白名单规则相同
 - 项目自己的说明文件（`CLAUDE.md`、`AGENTS.md`）照常加载；sebland 的角色说明加在它们后面，不替换。
 - 不改全局配置：`~/.claude`、`~/.codex` 里的文件都不写，也不让 CLI 替 sebland 写（Codex App Server 会自动写入项目信任，第 5.2 节的启动方式避开了它）。
 - 架构第 14 节的安全边界照旧：永远不使用跳过权限或关闭沙箱的参数。
+- **`extra_args` 的校验**（黑名单，用户决定 2026-12-10）：保存配置时检查，不合格返回 422，并指出是哪个参数；磁盘上的配置不合格时，运行直接记为 failed，不启动 CLI。下面这些参数不允许，其余原样传给 CLI。`--x=y` 的写法按 `--x` 判断。
+  - 两种 runtime 都不允许：以 `--dangerously-` 或 `--allow-dangerously-` 开头的参数，以及任何含 `danger-full-access` 的参数。
+  - Claude：由 sebland 控制的参数，包括会话（`--session-id`、`--resume`、`-r`、`--continue`、`-c`、`--fork-session`、`--no-session-persistence`）、输入输出格式（`--output-format`、`--input-format`、`--json-schema`）、权限（`--permission-mode`、`--allowedTools`、`--allowed-tools`）、插件目录（`--plugin-dir`）和角色说明（`--append-system-prompt`、`--append-system-prompt-file`）；以及隔离个人设置的 `--setting-sources`、`--strict-mcp-config`、`--ignore-user-config`。
+  - Codex：`--listen`、`--stdio`，以 `--ws-` 或 `--startup-` 开头的参数（例如 `--startup-sign-out` 会退出 Codex 登录），`--print-startup-config`，以及键为 `approval_policy` 或 `sandbox_mode` 的配置覆盖（`-c K=V`、`-cK=V`、`--config K=V`、`--config=K=V` 都算）。
 
 ### 5.1 Claude Code（M4 实测，2.1.341）
 
@@ -384,7 +390,7 @@ TaskSummary  {id, title, status, stage, interrupted, updated_at}  # 与 sebland 
 | `text.done` | `{"item", "text"}` | 一段完整的文字，界面用它替换同一 item 的片段 |
 | `tool.start` | `{"item", "name", "input"}` | 工具调用开始，input 超过 4 KB 时截断 |
 | `tool.end` | `{"item", "ok", "output"}` | 工具调用结束，output 超过 4 KB 时截断 |
-| `file.change` | `{"path", "kind": "edit"\|"create"\|"delete", "outside"}` | 从工具调用识别出的文件改动；`outside` 为 true 表示在工作目录之外 |
+| `file.change` | `{"path", "kind": "edit"\|"create"\|"delete", "outside"}` | 从工具调用识别出的文件改动，写文件的工具成功后才发，被拒绝或出错的不发（v0.5）；`outside` 为 true 表示在工作目录之外 |
 | `usage` | `{"models": [名字], "input_tokens", "output_tokens", "cache_read_tokens"?, "cache_write_tokens"?, "reasoning_tokens"?, "cost_usd"?}` | 本次运行的用量。`cost_usd` 是 CLI 按 API 价格折算的金额，订阅登录时不实际扣费 |
 | `message.agent` | `{"text", "truncated"}` | 运行的最终回复，全文另存 `runs/<rid>/reply.md`；第 6.3 节共享的就是它 |
 | `task.created` | `{"task", "title"}` | 用 `/task` 建了流水线任务 |
@@ -400,8 +406,8 @@ TaskSummary  {id, title, status, stage, interrupted, updated_at}  # 与 sebland 
 | `system` / `init` | 记下 `session_id`、`model`；`run.status`（running） |
 | `stream_event` 中 `content_block_delta` 的 `text_delta` | `text.delta`；item 为「`message_start` 里的消息 id + `#` + 块的 index」 |
 | `assistant` 消息里的 `text` 块 | `text.done`，对应同一消息里最近开始的文字块 |
-| `assistant` 消息里的 `tool_use` 块 | `tool.start`（item 为 tool_use 的 id）；写文件类工具（Edit、Write、NotebookEdit 等）另出 `file.change` |
-| `user` 消息里的 `tool_result` 块 | `tool.end`（item 为 `tool_use_id`，ok 为 `not is_error`） |
+| `assistant` 消息里的 `tool_use` 块 | `tool.start`（item 为 tool_use 的 id）。写文件类工具（Edit、Write、NotebookEdit 等）在这时记下路径、kind（Write 在文件原本不存在时为 create，其余为 edit）和是否在工作目录之外，等结果出来再决定是否出 `file.change` |
+| `user` 消息里的 `tool_result` 块 | `tool.end`（item 为 `tool_use_id`，ok 为 `not is_error`）。对应的是写文件类工具、且 ok 为真时，另出 `file.change`，在工作目录之外时再出一条 `notice`；ok 为假、被拒绝或一直没有结果的不出（v0.5） |
 | `result` | `message.agent`（`result.result`）、`usage`（见下）、`run.status`：`is_error` 为真或 `subtype` 不是 success 时为 failed；`permission_denials` 放进 denials |
 | 其他（`system` / `status`、`rate_limit_event`、`input_json_delta`） | 不转，只留在原始输出里 |
 | 进程结束了，但没有 `result` | 停止请求引起的记为 stopped，否则记为 failed，error 写退出码和 stderr 的最后几行 |
@@ -440,7 +446,7 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
   ```
 
 - **心跳**：服务端每 15 秒发一行注释 `: ping`。M4 C3 实测，窗口关闭后，服务端要到下一次写入才发现连接已断；有心跳，断开的连接最迟 15 秒内就能清理掉。写入失败（BrokenPipe、ConnectionReset）时结束这条连接。
-- **发现新事件**：服务端每 0.2 秒检查一次 `events.jsonl` 的长度，只用标准库，不依赖文件系统通知。
+- **发现新事件**：服务端每 0.2 秒检查一次 `events.jsonl` 的长度，只用标准库，不依赖文件系统通知。每次检查的开销不能随历史变长：运行和关联任务的状态，都从新增的事件和还在进行的运行、任务里得出，不重读全部历史（M5c）。
 - **不持久化的推送**：会话关联的流水线任务状态变化时，推送 `event: task.update`，data 是 `GET /api/tasks/{id}` 的结果。这类帧没有 `id`，不改变游标；断线重连后，界面自己重新读取任务状态。
 - **界面**：
   - 用 `fetch` 读取，按空行切分帧。一帧可能跨多个数据块（C3），要缓冲到完整再解析。
@@ -511,9 +517,9 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
 | M3 后台运行与并行 | 已完成（2026-12-10） | M2 |
 | M4 客户端实测与接口 | 已完成：Codex 实测，Claude 据此定稿第 5、9 节（本文 v0.3） | — |
 | M4b Codex App Server 实测 | 已完成（2026-12-10）：结论已补进第 5.2、9.4 节（本文 v0.4） | — |
-| **M5 本地服务** | 分两张卡依次做。M5a：`sebland serve`、项目、会话、agent 配置、SSE、流水线任务的接口，以及 Claude 的对话运行（续接、上下文共享、写锁、停止）（`docs/tasks/m5a-serve.md`）。M5b：Codex 的对话运行（App Server），M5a 合入后起草 | M3、M4b |
-| M6 桌面客户端 | 第一版已完成（2026-12-10），接的是假服务（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
-| **M6b 桌面客户端跟进** | 从 @ 列表选择 agent、未完成的工具调用、继续中断的任务等（`docs/tasks/m6b-desktop-followup.md`）。只改 `desktop/`，可以和 M5a 同时做 | 第 9 节契约 |
+| **M5 本地服务** | 分三张卡。M5a 已完成（2026-12-10）：`sebland serve`、项目、会话、agent 配置、SSE、流水线任务的接口，以及 Claude 的对话运行（`docs/tasks/m5a-serve.md`）。M5b：Codex 的对话运行（App Server，`docs/tasks/m5b-codex-chat.md`）。M5c：推送流的开销（`docs/tasks/m5c-stream-cost.md`）。M5b、M5c 可以同时做 | M3、M4b |
+| M6 桌面客户端 | 第一版已完成（2026-12-10），先接的是假服务；M5a 之后可以接真实的服务（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
+| M6b 桌面客户端跟进 | 已完成（2026-12-10）：从 @ 列表选择 agent、未完成的工具调用、继续中断的任务（`docs/tasks/m6b-desktop-followup.md`） | 第 9 节契约 |
 | **M7 中控** | provider 接口、托管循环、分派工具、确认卡片、花费上限。provider 由你选定后，先出一张实测卡 | M5、M6 |
 | 以后 | 手机接续、接入 Gemini 等第三个 CLI、独立 worktree 之外的更多隔离方式 | — |
 
@@ -524,6 +530,8 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
 第一轮的 6 条建议已在 2026-12-09 由用户全部确认，写进了第 2 节。M4 之后新发现的问题：
 
 1. **Codex 个人设置里的插件和 MCP**（已决定）：M4b 确认它们在线程里都可见（D8），调用时是否还要审批没有实测。2026-12-10 用户决定全部沿用、不默认禁用，写进了第 2 节和第 5.2 节。
+2. **Claude 的文件改动事件**（已决定）：M5a 审核发现，Claude 往工作目录之外写、被拒绝时，界面也会提示「改了工作目录之外的文件」。2026-12-10 用户决定改为工具成功后才发 `file.change`，写进了第 2 节和第 9.4 节。
+3. **agent 的额外参数**（已决定）：`codex app-server` 接受 `--startup-sign-out` 等参数，M5a 只拦了关闭沙箱的参数。2026-12-10 用户决定用黑名单，写进了第 2 节和第 5 节。
 
 目前没有其他待确认的问题。
 

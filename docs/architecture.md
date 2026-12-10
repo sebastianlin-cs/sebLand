@@ -45,6 +45,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | Codex 的对话运行 | 对话中的 Codex agent 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-09） |
 | @ 调用 agent | 对话中从输入框弹出的 @ 列表里选中 agent 才算调用，直接打出来的 `@名字` 只是普通文字。详见 `docs/client.md` 第 6.1 节 | 用户已确认（2026-12-10） |
 | Codex agent 的插件和 MCP | 对话中的 Codex agent 沿用个人设置里的全部插件和 MCP，不默认禁用；单个 agent 可以用 `extra_args` 关掉。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-10） |
+| Claude 的文件改动事件 | 对话中 Claude 写文件的工具成功后才发 `file.change`，被拒绝或出错的不发，与 Codex 一致。详见 `docs/client.md` 第 9.4 节 | 用户已确认（2026-12-10） |
+| agent 的额外参数 | 对话 agent 的 `extra_args` 用黑名单：拦下危险的参数和 sebland 自己控制的参数，其余放行。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-10） |
 | 中断后继续 | `run` 也接受「running 且锁空闲」（中断）的任务，从当前阶段继续 | 用户已确认（2026-12-09） |
 | stop | runner 写 `runner.pid`；stop 向 runner 发 SIGTERM，由持锁的 runner 自己清理并写 failed/stopped | 用户已确认（2026-12-09） |
 | 非终端的确认 | 需要输入 `y` 确认的操作（`retry --reset`）在非终端里直接拒绝，退出码 2 | 用户已确认（2026-12-09） |
