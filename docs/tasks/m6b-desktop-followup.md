@@ -1,6 +1,6 @@
 # M6b 桌面客户端跟进：从 @ 列表选择 agent
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m6b-desktop` · `/Users/xinjielin/.codex/worktrees/m6b-desktop/sebLand`
 - **依据**：`docs/client.md` v0.4 第 6.1 节（发消息）、第 9.3 节（发消息的规则、流水线任务的操作）、第 9.4 节（未完成的工具调用）；M6 卡里 Claude 的审核和「待确认」第 3 条（`docs/tasks/m6-desktop.md`）
@@ -73,4 +73,9 @@
 
 ## 交接
 
-（完成后填写：分支、worktree 和提交；改动；验证；未完成 / 下一步）
+- **分支与提交** `codex/m6b-desktop` · `/Users/xinjielin/.codex/worktrees/m6b-desktop/sebLand`。从 `main` 的 `039bf0b` 开始，代码与交接随本分支的 `feat(desktop): require explicit agent selections and resume tasks` 一起提交。
+- **改动** 输入 `@` 可按名字或显示名找 agent，选中后高亮，发送时按文本位置去重。普通文字里的 `@名字` 走默认收件人，历史从 `message.user.targets` 显示实际收件人。运行进入终态后，没有结束事件的工具调用显示「未完成」。中断卡片可继续，操作成功后直接使用返回的任务详情。假服务同步支持 `to`、任务中断与继续，并提供停止时工具尚未结束的场景。试用命令见 [桌面端 README](../../desktop/README.md)。
+- **自动检查** Node 24.21.0、npm 11.19.0、macOS arm64 下，`npm ci`、`npm run typecheck`、`npm test`（22 项）、`npm run build` 均通过。HTTP 检查覆盖显式收件人、空 `to` 的 422、中断前后任务详情及 `run` 的 409。测试和开发试跑结束后已核对，没有本 worktree 启动的假服务遗留。相对 `main` 的改动限于 `desktop/`、根 `README.md` 和本卡。
+- **开发窗口** 在 `npm run dev` 的 Electron 窗口用 CDP 核对了键盘和鼠标选择、名字与显示名过滤、三种模型显示来源、整段退格、标记内部编辑、模拟粘贴、默认及历史收件人、停止后的「未完成」、中断后继续，以及 740 px 下的列表布局。通过 `curl` 验证了开发代理下的中断开关。
+- **依赖审计** `npm audit --omit=dev` 为 0。完整 `npm audit` 为 12 项（11 中危、1 高危），均来自开发打包工具链。临时副本执行 `npm audit fix --package-lock-only --ignore-scripts` 后，`electron-builder` 升至 26.18.1，数量仍为 12。当前 `tar`、`glob`、`minimatch` 的同主版本已无可用修复，强制修复会跨 `electron-builder` 主版本，因此保留依赖和锁文件。 [tar 公告](https://github.com/advisories/GHSA-7c32-79xj-j3jp) [glob 公告](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g) [minimatch 公告](https://github.com/advisories/GHSA-c859-jr93-m5j4)
+- **待验收** 用户用 `npm run dev` 手动试一次 @ 选择，并核对 M6 留下的 macOS 原生文件夹选择面板。

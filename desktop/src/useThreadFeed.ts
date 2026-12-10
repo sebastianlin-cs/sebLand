@@ -102,5 +102,5 @@ export function useThreadFeed(id: string, refreshThread: () => Promise<void>) {
     return () => lifetime.abort()
   }, [id, attempt])
 
-  return { events, tasks, taskErrors, loadTask, loading, disconnected, error, retry: () => setAttempt((value) => value + 1) }
+  return { events, tasks, taskErrors, loadTask, acceptTask, loading, disconnected, error, retry: () => setAttempt((value) => value + 1) }
 }

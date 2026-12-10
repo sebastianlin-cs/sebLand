@@ -14,8 +14,8 @@ const stages: TaskStage[] = ['design', 'implement', 'verify']
 const history = ['task.md', 'design.md', 'answers.md', 'result.md', 'verify.log', 'runner.log']
 
 export function summarize(state: TaskState): TaskSummary {
-  const { id, title, status, stage, updated_at } = state
-  return { id, title, status, stage, updated_at }
+  const { id, title, status, stage, interrupted, updated_at } = state
+  return { id, title, status, stage, interrupted, updated_at }
 }
 
 export function mockTasks(changed: (thread: string, task: TaskDetail) => void) {
@@ -51,6 +51,7 @@ export function mockTasks(changed: (thread: string, task: TaskDetail) => void) {
   function runStage(entry: Entry) {
     const state = entry.state
     state.status = 'running'
+    state.interrupted = false
     switch (state.stage) {
       case 'design':
         schedule(entry, () => {
@@ -92,7 +93,7 @@ export function mockTasks(changed: (thread: string, task: TaskDetail) => void) {
       const entry: Entry = {
         thread, design: false,
         state: { id, title, repo: project.path, base: project.base, schema: 1, base_sha: null,
-          branch: `sebland/${id}`, worktree: null, status: 'created', stage: 'design',
+          branch: `sebland/${id}`, worktree: null, status: 'created', stage: 'design', interrupted: false,
           gate: null, pending_questions: [], error: null, verify: { exit_code: null, duration_s: null },
           runs: [], created_at: time, updated_at: time },
       }
@@ -108,6 +109,14 @@ export function mockTasks(changed: (thread: string, task: TaskDetail) => void) {
       return [...entries.values()].some((entry) => entry.thread === thread && entry.state.status === 'waiting_user')
     },
     get(id: string) { return detail(valueOf(entries, id, '任务')) },
+    interrupt(id: string) {
+      const entry = valueOf(entries, id, '任务')
+      if (entry.state.status !== 'running') fail(409, '只有运行中的任务可以设为中断。')
+      clearTimeout(entry.timer)
+      entry.state.interrupted = true
+      update(entry)
+      return detail(entry)
+    },
     act(id: string, action: string, data: Record<string, unknown>) {
       const entry = valueOf(entries, id, '任务')
       const state = entry.state
@@ -116,6 +125,9 @@ export function mockTasks(changed: (thread: string, task: TaskDetail) => void) {
         fail(409, `当前状态 ${state.status} 不允许 ${action}。允许的操作：${allowed.join('、') || '无'}。`)
       }
       switch (action) {
+        case 'run':
+          runStage(entry)
+          break
         case 'answer': {
           const qid = string(data.qid, 'qid')
           string(data.text, 'text')
@@ -163,7 +175,7 @@ export function mockTasks(changed: (thread: string, task: TaskDetail) => void) {
           break
       }
       update(entry)
-      return state
+      return detail(entry)
     },
     stopAll() { for (const entry of entries.values()) clearTimeout(entry.timer) },
   }

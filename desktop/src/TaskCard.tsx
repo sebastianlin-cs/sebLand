@@ -19,8 +19,8 @@ function Answer({ question, busy, submit }: { question: Question; busy: boolean;
   )
 }
 
-export function TaskCard({ id, title, task, load, loadError }: {
-  id: string; title: string; task?: TaskDetail; load(): Promise<void>; loadError?: string
+export function TaskCard({ id, title, task, load, update, loadError }: {
+  id: string; title: string; task?: TaskDetail; load(): Promise<void>; update(task: TaskDetail): void; loadError?: string
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -35,8 +35,7 @@ export function TaskCard({ id, title, task, load, loadError }: {
     setPending(true)
     setError('')
     try {
-      await api(`/tasks/${id}/${action}`, 'POST', data)
-      await load()
+      update(await api<TaskDetail>(`/tasks/${id}/${action}`, 'POST', data))
     } finally {
       setPending(false)
     }
@@ -55,7 +54,8 @@ export function TaskCard({ id, title, task, load, loadError }: {
     <article className="task-card">
       <header>
         <div><h3>{title}</h3><span className="mono muted">{id}</span></div>
-        {task && <span className={`state state-${task.status}`}>{taskLabels[task.status]} · {stageLabels[task.stage]}</span>}
+        {task && <span className={`state state-${task.interrupted ? 'interrupted' : task.status}`}>
+          {task.interrupted ? '中断' : taskLabels[task.status]} · {stageLabels[task.stage]}</span>}
       </header>
       {!task && !loadError && <p className="muted">正在读取任务…</p>}
       <ErrorLine>{loadError}</ErrorLine>
@@ -69,6 +69,7 @@ export function TaskCard({ id, title, task, load, loadError }: {
         submit={(text) => perform('answer', { qid: question.id, text })} />}
       <div className="button-row">
         {actions.includes('approve') && <button className="primary" disabled={pending} onClick={() => perform('approve')}>批准设计</button>}
+        {actions.includes('run') && <button className="primary" disabled={pending} onClick={() => perform('run')}>继续</button>}
         {actions.includes('stop') && <button disabled={pending} onClick={() => perform('stop')}>停止任务</button>}
         {actions.includes('accept') && <button className="primary" disabled={pending} onClick={() => perform('accept')}>接受任务</button>}
         {actions.includes('reject') && <button disabled={pending} onClick={() => perform('reject')}>驳回任务</button>}

@@ -29,7 +29,8 @@ function localBackend(): Plugin {
       })
       server.middlewares.use((incoming, response, next) => {
         const url = incoming.url ?? '/'
-        if (!/^\/api(?:\/|\?|$)/.test(url)) return next()
+        if (!/^\/api(?:\/|\?|$)/.test(url) &&
+            (process.env.SEBLAND_DESKTOP_BACKEND || !url.startsWith('/__mock/'))) return next()
         const reject = (status: number, code: string, message: string) => {
           response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' })
           response.end(JSON.stringify({ error: { code, message } }))

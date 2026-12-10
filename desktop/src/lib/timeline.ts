@@ -1,3 +1,4 @@
+import { activeRun } from './contracts'
 import type { Denial, Event, FileChange, RunStatus, Usage } from './contracts'
 
 type Tool = { item: string; start?: Extract<Event, { type: 'tool.start' }>['data']
@@ -17,18 +18,19 @@ export interface RunBlock {
   error?: string
 }
 type TimelineEntry = RunBlock
-  | { kind: 'user'; key: string; text: string }
+  | { kind: 'user'; key: string; text: string; targets?: string[] }
   | { kind: 'task'; key: string; id: string; title: string }
   | { kind: 'notice'; key: string; text: string; level: 'info' | 'warn' }
 
 export function timeline(events: Event[]) {
   const entries: TimelineEntry[] = []
   const runs = new Map<string, RunBlock>()
+  const models = new Map<string, string>()
   let lastAgent: string | undefined
   for (const event of events) {
     switch (event.type) {
       case 'message.user':
-        entries.push({ kind: 'user', key: event.cursor, text: event.data.text })
+        entries.push({ kind: 'user', key: event.cursor, ...event.data })
         break
       case 'task.created':
         entries.push({ kind: 'task', key: event.cursor, id: event.data.task, title: event.data.title })
@@ -49,7 +51,10 @@ export function timeline(events: Event[]) {
         switch (event.type) {
           case 'run.status': {
             run.status = event.data.status
-            if (event.data.status === 'running') run.model = event.data.model
+            if (event.data.status === 'running') {
+              run.model = event.data.model
+              models.set(event.agent, run.model)
+            }
             if ('denials' in event.data) {
               run.changedFiles = event.data.changed_files
               run.error = event.data.error
@@ -83,7 +88,13 @@ export function timeline(events: Event[]) {
       }
     }
   }
-  return { entries, runs: [...runs.values()], lastAgent }
+  return { entries, runs: [...runs.values()], lastAgent, models }
+}
+
+export function toolStatus(tool: Tool, status: RunStatus): string {
+  if (tool.denial) return '被拒绝'
+  if (tool.end) return tool.end.ok ? '完成' : '失败'
+  return activeRun(status) ? '运行中' : '未完成'
 }
 
 export function runText(run: RunBlock): string[] {
