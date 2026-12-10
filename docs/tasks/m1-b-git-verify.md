@@ -1,6 +1,6 @@
 # M1-B Git 隔离与独立验收
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex B（与 A 不同的独立开发会话）
 - **分支 / worktree**：`codex/m1-git-verify` · `/Users/xinjielin/.codex/worktrees/m1-git-verify/sebLand`
 - **依据**：`docs/architecture.md` 第 5.4、7.3、7.4、7.7、**7.8（模块接口）**、11、14 节
@@ -49,7 +49,7 @@
 
 ## 交接
 
-- **分支、基线 SHA 与交付提交**：
-- **改动**：
-- **验证**：
-- **未完成 / 下一步**：
+- **分支、基线 SHA 与交付提交**：按本轮指令在 `codex/m1` 和 `/Users/xinjielin/.codex/worktrees/m1/sebLand` 中接续 A（`6acde4b`），共同主线基线为 `b61826a`。B 交付 SHA 可用 `git log -1 --format=%h -- docs/tasks/m1-b-git-verify.md` 查看。
+- **改动**：实现 worktree 创建及基线校验复用、限定任务 Worktree 的提交、只读 diffstat 与验收日志。分开返回提交成功、无改动、关闭提交。verify 的成功、非零以及超时 124 都以 VerifyResult 返回。模块独立于 A，接口与 7.8 一致。
+- **验证**：B 专项 7 项通过。全套复验 111 项通过，耗时 11.05 秒。首次全套测试观察到 A 的进程组存活探测在 macOS 偶发 EPERM，B 的实现已容忍这一瞬态，A 的对应处理由 C 提取公共函数时统一修正。临时仓库测试验证了空格路径、基线移动后的复用、冲突、Git 索引保护和超时信号传播。
+- **未完成 / 下一步**：B 已交付，待验收。C 从本提交接续并统一进程组清理。
