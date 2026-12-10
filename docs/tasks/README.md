@@ -28,6 +28,9 @@
 | [M1-A 协议、提示词与 CLI 适配器](m1-a-adapters.md) | 待开始 | Codex A |
 | [M1-B Git 隔离与独立验收](m1-b-git-verify.md) | 待开始 | Codex B |
 | [M1-C 前台主链路集成与真实试跑](m1-c-integration.md) | 待开始 | Codex |
+| [M2 人工介入与恢复](m2-intervention.md) | 草稿 | Codex |
+| [M3 后台运行与并行](m3-background.md) | 草稿 | Codex |
+| [M4 手机接续](m4-phone.md) | 草稿 | Codex + 用户 |
 
 ## M1 执行顺序
 
@@ -50,5 +53,16 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 1. 「读 `docs/tasks/m1-0-interface-review.md`，按卡开始。」
 2. M1-0 合入后，分别在两个 Codex 会话里说：「读 `docs/tasks/m1-a-adapters.md`，按卡开始。」「读 `docs/tasks/m1-b-git-verify.md`，按卡开始。」
 3. A、B 都合入后：「读 `docs/tasks/m1-c-integration.md`，按卡开始。」
+
+## M1 之后
+
+```text
+M1-C 合入 → M2（人工介入与恢复）→ 合入 → M3（后台与并行）→ 合入 → M4（手机接续）→ 用户手机实测
+```
+
+- **全部串行**：M2、M3 都要改 runner 和 cli；M4 依赖 M3 的后台运行（断开 SSH 后任务要能继续）。
+- **三张卡目前是草稿**：由 Claude 在 M1 开始前起草，「待确认」里列出了起草时发现的设计空缺（例如 stop 怎么找到前台 runner、「中断」后用哪个命令恢复）。派活前用户逐条答复，并把状态改为「待开始」。如果 M1 的实现改变了第 7.8 节的接口，由 Claude 先复核这三张卡。
+- **派活**：「读 `docs/tasks/m2-intervention.md`，按卡开始。」M3、M4 同理。
+- 第 13 节说从 M2 起可以用 sebland 自己来跑 sebLand 的开发任务。是否这样做由用户决定，不影响卡的内容。
 
 注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。
