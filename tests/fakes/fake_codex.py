@@ -10,20 +10,27 @@ from pathlib import Path
 
 def main(agent="codex"):
     argv = sys.argv[1:]
-    if agent == "claude" and "-p" in argv and argv.index("-p") + 1 < len(argv):
-        prompt = argv[argv.index("-p") + 1]
-    else:
-        prompt = sys.stdin.read()
+    after_print = argv[argv.index("-p") + 1:] if agent == "claude" and "-p" in argv else []
+    prompt = after_print[0] if after_print and not after_print[0].startswith("-") else sys.stdin.buffer.read().decode("utf-8")
     log = os.environ.get("SEBLAND_FAKE_LOG")
     if log:
         with Path(log).open("a", encoding="utf-8") as stream:
-            stream.write(json.dumps({"agent": agent, "argv": argv, "prompt": prompt}, ensure_ascii=False) + "\n")
-    scenario = os.environ.get("SEBLAND_FAKE_SCENARIO", "done")
+            record = {"agent": agent, "argv": argv, "prompt": prompt, "cwd": str(Path.cwd())}
+            stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+    scenario = os.environ.get(f"SEBLAND_FAKE_{agent.upper()}_SCENARIO") or os.environ.get("SEBLAND_FAKE_SCENARIO", "done")
     if scenario == "fail":
         print("fake CLI failure", file=sys.stderr)
         return 1
     if scenario == "timeout":
         time.sleep(float(os.environ.get("SEBLAND_FAKE_TIMEOUT_S", "60")))
+    if scenario == "malformed":
+        print("{")
+        if agent == "codex" and "-o" in argv:
+            Path(argv[argv.index("-o") + 1]).write_text("{", encoding="utf-8")
+        return 0
+    if scenario == "missing_output":
+        print("{}")
+        return 0
     needs_input = scenario == "ask" or (
         scenario == "ask_once" and "我对之前问题的回答：" not in prompt
     )
@@ -38,13 +45,29 @@ def main(agent="codex"):
     }
     if scenario == "bad_json":
         result = {"status": "invalid"}
-    elif not needs_input and agent == "codex":
+    elif scenario == "blocked":
+        result.update(status="blocked", summary="假 CLI 无法继续", questions=[])
+    elif not needs_input and agent == "codex" and scenario != "no_changes":
         Path("fake_codex_change.txt").write_text("由假 CLI 生成的测试改动\n", encoding="utf-8")
     payload = json.dumps(result, ensure_ascii=False)
     if agent == "codex" and "-o" in argv:
         Path(argv[argv.index("-o") + 1]).write_text(payload, encoding="utf-8")
     if agent == "claude":
-        print(json.dumps({"structured_output": result, "result": payload}, ensure_ascii=False))
+        outer = {"type": "result", "is_error": False, "subtype": "success", "total_cost_usd": 0}
+        if scenario == "logical_error":
+            outer.update(is_error=True, subtype="error_during_execution")
+        else:
+            outer["result"] = payload
+            if scenario != "result_only":
+                outer["structured_output"] = [] if scenario == "bad_envelope" else result
+        print(json.dumps(outer, ensure_ascii=False))
+    elif "--json" in argv:
+        for event in (
+            {"type": "thread.started", "thread_id": "fixture"},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": payload}},
+            {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}},
+        ):
+            print(json.dumps(event, ensure_ascii=False))
     else:
         print(payload)
     return 0

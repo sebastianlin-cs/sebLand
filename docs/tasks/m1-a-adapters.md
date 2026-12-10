@@ -1,6 +1,6 @@
 # M1-A 协议、提示词与 CLI 适配器
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex A（独立开发会话）
 - **分支 / worktree**：`codex/m1-adapters` · `/Users/xinjielin/.codex/worktrees/m1-adapters/sebLand`
 - **依据**：`docs/architecture.md` 第 5.6、7.1–7.3、7.7、**7.8（模块接口）**、10、11、12、14 节
@@ -51,7 +51,7 @@
 
 ## 交接
 
-- **分支、基线 SHA 与交付提交**：
-- **改动**：
-- **验证**：
-- **未完成 / 下一步**：
+- **分支、基线 SHA 与交付提交**：按本轮指令，A → B → C 在 `codex/m1` 和 `/Users/xinjielin/.codex/worktrees/m1/sebLand` 串行开发。main 基线为 `b61826a`。A 的交付 SHA 可用 `git log -1 --format=%h -- docs/tasks/m1-a-adapters.md` 查看。
+- **改动**：按架构 7.8 实现 StageResult 校验、提示词、进程调用和两种适配器。Claude 用 stdin 并优先读取 structured_output。Codex 保留 JSONL，读取 last.json。假 CLI 保留原六种场景，可单独设定两阶段的结果。未偏离 7.8 的接口签名和结果约定。
+- **验证**：`uv sync --locked`、`uv run pytest -q` 通过（104 项，9.35 秒）。测试覆盖架构 schema 一致性、正文保真、完整参数、工作目录、日志、超时、坏输出和启动失败。所有 CLI 均为假程序。
+- **未完成 / 下一步**：A 已交付，待验收。B 从本提交继续，C 再提取公共进程组清理逻辑。
