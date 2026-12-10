@@ -1,6 +1,6 @@
 # M4b Codex App Server 实测
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m4b-app-server` · `/Users/xinjielin/.codex/worktrees/m4b-app-server/sebLand`
 - **依据**：`docs/client.md` 第 2 节（agent 的个人设置、Codex 的对话运行），第 5.2、9.4 节中标〔M4b〕的项；`docs/architecture.md` 第 7.8 节（环境变量白名单）、第 14 节（安全边界）
@@ -54,20 +54,56 @@
 
 ### 验收
 
-- [ ] D1–D10 在交接里都有结论：命令或方法（去掉个人信息）、Codex 版本、结果、对 `docs/client.md` 第 5.2、9.4 节的影响。做不了的写明原因。
-- [ ] `docs/probes/m4b/` 里有 D4 的样本，包含至少一次命令执行、一次文件改动和本轮结束；`grep -rnE '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' docs/probes/m4b/` 没有输出。
-- [ ] `git diff --stat main...HEAD` 只涉及本卡和 `docs/probes/m4b/`。
-- [ ] 交接里记录的两个全局配置文件，开始和结束时的 `shasum` 一致；不一致时写明发现的时间和可能的来源。
-- [ ] 实测结束后没有遗留的 app-server 或测试进程（ChatGPT 应用自己的进程除外）。
-- [ ] 交接里记录了用量。
+- [x] D1–D10 在交接里都有结论：命令或方法（去掉个人信息）、Codex 版本、结果、对 `docs/client.md` 第 5.2、9.4 节的影响。做不了的写明原因。
+- [x] `docs/probes/m4b/` 里有 D4 的样本，包含至少一次命令执行、一次文件改动和本轮结束；`grep -rnE '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' docs/probes/m4b/` 没有输出。
+- [x] `git diff --stat main...HEAD` 只涉及本卡和 `docs/probes/m4b/`。
+- [x] 交接里记录的两个全局配置文件，开始和结束时的 `shasum` 一致；不一致时写明发现的时间和可能的来源。
+- [x] 实测结束后没有遗留的 app-server 或测试进程（ChatGPT 应用自己的进程除外）。
+- [x] 交接里记录了用量。
 
 ## 待确认
 
-<!-- 执行中发现需要改设计的地方写在这里。 -->
+1. **第 5.2 节需避免 App Server 自动写全局信任。** 对未配置信任的 Git 仓库，显式 `thread/start.cwd` 加上有效可写权限触发信任持久化。D3 补测可把目标目录传给子进程启动器，并省略 `thread/start.cwd`，随后核验服务返回的工作目录和沙箱；本机实测此方法可以写工作区并跑测试，同时保持配置哈希。请定稿时明确首次启动的 `cwd` 位置及续接的显式覆盖规则。 [同版本信任逻辑](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server/src/request_processors/thread_processor.rs#L1436-L1509)
+2. **第 5.2 节需明确可写范围和工具边界。** `workspace-write` 可继承个人设置中的额外写入根及默认临时目录权限。D7 给出了收紧工作区和网络的实测参数。个人插件可以暴露独立工具，工具清单只能确认入口存在。D9 证实正常持久化的线程也出现在 Codex 桌面历史中。
+3. **第 9.4 节需补齐通知、停止和用量映射。** 区分部分文本、完整进度消息与最终回复，按 `item.id` 配对工具；停止可能缺少工具终态乃至整轮终态。`tokenUsage.total` 是线程累计，`last` 是最末模型请求，不能把一次 `last` 当作整轮。D7 有失败的工具调用未生成结构化完成项，拒绝展示要以实际收到的证据为准。
 
 ## 交接
 
-- **分支与提交**：
-- **改动**：
-- **验证**：
-- **未完成 / 下一步**：
+- **分支与提交**：`codex/m4b-app-server`，worktree `/Users/xinjielin/.codex/worktrees/m4b-app-server/sebLand`，基线 `99792a5`。本卡与双向样本在同一个交付提交。
+- **改动**：D1–D10 全部实测，附 [D4 双向 JSON-RPC 样本](../probes/m4b/README.md)。实验脚本、Git 仓库和原始日志留在临时目录。
+- **验证**：样本 100 行，逐行解析并对照原始帧，验证双向握手、工具配对、一次文件修改和轮次结束。邮箱扫描无匹配。`git diff --check` 通过，`git diff --stat main...HEAD` 只涉及本卡及 `docs/probes/m4b/`。独立 unittest 在 D4 改动前退出 1，改动后退出 0；省略 RPC `cwd` 的补测外层 unittest 也退出 0。临时进程按 PID、进程组和已观测后代复查无残留。
+
+### 环境与配置哈希
+
+macOS arm64，**Codex CLI `0.174.0-alpha.17`**。确认了 `codex app-server --help`，用 `codex app-server generate-json-schema --experimental --out "$TMP/schema"` 导出协议并对照参数。调用用干净环境，只传基本白名单，保留正常 HOME 和个人设置，无 `CODEX_HOME` 覆盖。下文 `S` 表示 `codex app-server --listen stdio:// -c 'approval_policy="never"' -c 'sandbox_mode="read-only"'`，写权限通过请求显式设置。每个连接先发 `initialize`（`clientInfo` 加 `capabilities.experimentalApi=true`）并在成功后发 `initialized`。默认模型为 `gpt-6.2-sol`，D3 两个边界对照显式用同一模型及 `model_reasoning_effort="low"`。 [App Server 官方协议](https://learn.chatgpt.com/docs/app-server)
+
+| 配置 | 开始（22:36:50） | 结束复核（22:44:15） |
+| --- | --- | --- |
+| `~/.claude/settings.json` | `2c638ce6ec47b3d5f6c5f07f831228a4ff6a8c8e` | `2c638ce6ec47b3d5f6c5f07f831228a4ff6a8c8e` |
+| `~/.codex/config.toml` | `f873ebe6856c682d020ea4d743e59157447bb4da` | `ebf9cbb4f61c2e3aa50b1f7c390b1abf723ef5e3` |
+
+2026-12-09 纽约时间，Codex 配置先在 22:38:41 变化至 `597cb82e66ecf15dca43f34640d83ccacaa687bb`，再在 22:39:13 变为表中的结束值。检查到两个临时测试仓库的 `projects.<path>.trust_level="trusted"` 条目，分别对应 D3–D5 和 D6–D7 的夹具；开发 worktree 未入表。同版本源码和时间吻合，来源为使用显式 `cwd` 创建可写线程时的 App Server 自动授信。脚本没有直接编辑配置，观察到的两条记录保留原样。D2 的独立对照始末哈希一致，D3 省略 RPC `cwd` 的补测在进程启动、线程创建、完成一轮和退出后均保持其起始哈希。 [同版本信任逻辑](https://github.com/openai/codex/blob/rust-v0.174.0-alpha.17/codex-rs/app-server/src/request_processors/thread_processor.rs#L1436-L1509)
+
+### D1–D10 实测
+
+| 编号 | 命令、方法与结果 | 对第 5.2、9.4 节的影响 |
+| --- | --- | --- |
+| D1 | 三次冷启 `S` 到 `initialize` 回包为 **35.6 / 74.8 / 71.4 ms**。发 `initialized` 后等待 300 ms，未看到子进程或 MCP 启动通知。`thread/start` 回包为 **92.2 / 88.1 / 85.1 ms**；MCP 在建线程后异步启动，`node_repl` 241–299 ms、`cua_repl` 240–301 ms、`codex_apps` 656–804 ms 就绪，`aws-mcp` 1435–1553 ms 启动失败，线程继续可用。命令级对照加 `-c features.plugins=false -c mcp_servers.node_repl.enabled=false -c mcp_servers.aws-mcp.enabled=false`，三次握手 36.3 / 155.5 / 83.6 ms，线程回包 75.1 / 74.4 / 73.6 ms，`codex_apps` 仍异步就绪（667–941 ms）。六次关闭 stdin 后均退出 0，稍后检查无子进程残留。 | 握手、线程回包及 MCP 就绪各有独立时序。本机样本只观察到线程回包中位数由 88.1 降为 74.4 ms；握手没有稳定改善。可根据 `mcpServer/startupStatus/updated` 展示工具就绪或失败。正常退出后要复查短暂存活的子进程。 |
+| D2 | 对进程 A 发 `skills/extraRoots/set {extraRoots:["<临时根>"]}` 返回 `{}`，`skills/list {cwds:["<repo>"],forceReload:true}` 新增合成技能。并行的进程 B 查不到。加入后直接关闭 A，再开 C 仍查不到。另一次在 A 设置空数组也可清空，配置哈希在这组调用前后一致，进程均退出 0。 | 每个 agent 以独立进程加载根目录，续接前重设。 |
+| D3 | `thread/start {cwd,sandbox:"workspace-write",approvalPolicy:"never",developerInstructions,ephemeral:false}` 的回复含 `thread.id`、`cwd`、`model`、`approvalPolicy`、有效 `sandbox`。本机 `model` 可省略，显式 `model:"gpt-6.2-sol"` 的对照也成功。D4 读写与测试成功，最终回复带只有 `developerInstructions` 定义的合成标记。另在 `sandbox:"read-only"` 尝试在 repo 内 `touch`，文件未产生；同样的测试在 `workspace-write` 下成功写入仓库外、同一临时目录中的文件。返回的 `workspaceWrite` 允许 TMPDIR，且沿用了一个额外的个人可写目录。补测用新 Git repo 作为 `S` 的进程 cwd，省略 `thread/start.cwd`，响应 cwd 正确；将 D7 的 `sandboxPolicy` 传给 `turn/start` 后仍能改文件和跑测试。进程均退出 0，补测全程哈希一致。 | `sandbox` 用 `read-only` / `workspace-write` 字符串，`approvalPolicy` 用 `never`，角色用 `developerInstructions`，模型可从反馈确认。启动时先核对有效 `cwd`、沙箱和写入根。省略启动 RPC 的 cwd 可避免隐式持久化信任。 |
+| D4 | `turn/start {threadId,input:[{type:"text",text:"…",text_elements:[]}]}` 发起一轮。观测 `turn/started`，`item/started` 的 `userMessage` 和 `agentMessage`，`item/agentMessage/delta {threadId,turnId,itemId,delta}`，再收到 `item/completed {item}` 的完整 `agentMessage.text`，本次依次带 `phase=commentary` 和 `phase=final_answer`。命令 `cat`、`unittest` 以 `commandExecution` 完成，带 `command`、`cwd`、`status`、`exitCode`、`aggregatedOutput`；补丁以 `fileChange` 完成，带 `status` 及 `changes[]`（`path`、`kind.type=update`、`diff`）。观察到 `turn/diff/updated`，最终 `turn/completed.params.turn.status=completed`。进程退出 0，样本有 4 次用量通知。 | 按 `threadId/turnId/itemId` 归属文本，按 `item.id` 配对工具。用 `phase=final_answer` 标识最终回复，缺省时结合最后一条完整 agent 消息。任务完成状态取 `turn/completed`。以成功的 `fileChange` 记录文件改动，结合工作区差异补充。用量取最终累计快照与运行前基线的差值。 |
+| D5 | D4 进程关闭后，新 `S` 用 `thread/resume {threadId,excludeTurns:true}`，同 ID 且正确回忆最初合成短语。在这个进程里 cwd 是原 repo，沙箱成了启动器的 `read-only`，原轮的 `workspace-write` 没有沿用。`skills/list` 先无合成技能，重设根目录后重新出现。第三个 `S` 用 `thread/resume {threadId,excludeTurns:true,cwd:"<另一 worktree>",sandbox:"read-only",approvalPolicy:"never"}`，响应 cwd 和实际 `pwd` 都是目标 worktree，读取其独有标记并复述原上下文，仍是原 ID。两个续接退出均为 0。 | `threadId` 足以恢复对话。运行时按任务显式解决 cwd、沙箱、审批和角色参数，核对有效返回；临时技能根按进程重新注入。 |
+| D6 | 两种方式均在 `item/started` 后用 `ps` 确认该轮的 `/bin/sleep 40` 已在运行。`turn/interrupt {threadId,turnId}` 返回 `{}`，收到线程 idle 及约 **22.3 ms** 后 `turn/completed`（`interrupted`），活跃命令没有 `item/completed`。终态发出时 sleep 短暂可见，关闭 stdin 并回收后消失，退出 0。另一次 `killpg(SIGTERM)` 约 **44.5 ms** 到 stdout EOF，退出也为 **0**，无工具完成及 `turn/completed`，该 sleep 已消失。两种方式均可用新进程 `thread/resume`（显式 cwd 和只读沙箱），准确回忆被中断轮的标记，续接退出 0。 | 保留 2 秒后升级到 SIGTERM 的设计。已收到停止请求时由 runner 归类 stopped，关闭无完成项的活跃工具。没有轮次终态时不能凭退出 0 报成功。进程组清理要核对已知后代，因为部分子进程另有进程组。 |
+| D7 | `turn/start` 明确传 `sandboxPolicy:{type:"workspaceWrite",writableRoots:[],networkAccess:false,excludeTmpdirEnvVar:true,excludeSlashTmp:true}` 并用 `approvalPolicy:"never"`。仓库外的目标也在同一临时夹具中，`touch` 退出 1（`Operation not permitted`），文件未生成；`curl -q -sS -I --max-time 5 https://example.com/` 退出 6（无法解析，未连通）。本次没有反向审批请求。curl 对应 `failed` 工具项；touch 没有结构化完成项，从本轮 rollout 核实实际执行结果。`turn/completed` 为 `completed`，进程退出 0。 | 工具失败和轮次成功状态要分别记录。客户端看到反向审批请求时用原 `id` 回复 `result:{decision:"decline"}`（命令/文件类，协议对照，实测未触发）。`never` 本身不能收紧已经允许的 TMPDIR 写入。 [审批协议](https://learn.chatgpt.com/docs/app-server#command-execution-approvals) |
+| D8 | `plugin/installed {cwds:[repo]}`、`plugin/read` 看到了 Browser、Chrome、Computer Use 插件的入口 skills：`browser:control-in-app-browser`、`chrome:control-chrome`、`computer-use:computer-use`。`mcpServerStatus/list`（`detail:"toolsAndAuthOnly"`）观察到 `cua_repl` 的 `js/js_reset/turn_ended`、`node_repl` 的 4 个工具、`codex_apps` 的 582 个工具、启动失败的 `aws-mcp` 为 0。`config/read` 确认 `never` 与 `read-only`，工具元数据未说明调用级审批。只查清单，未调用插件或 MCP 工具。 | 个人插件与 MCP 配置会影响可见工具。实际调用是否审批及各插件工具边界没有在本卡试验。工具发现与 Git 工作区沙箱是两个配置面。 |
+| D9 | ChatGPT 桌面版 `26.1201.41126`（33981）及其内置 App Server 全程运行，前后 PID 和启动时间一致。独立进程完成实测，未观察到锁冲突。桌面只读 `list_threads {mode:"history",source:"codex"}` 首页命中 D4 的精确 thread ID，`read_thread` 确认同一聊天的轮次为 completed。 | 正常持久化的 App Server 聊天在 Codex 桌面历史中也可见。项目内事件和本地 Codex 聊天都可能保留对话。 |
+| D10 | `codex exec -C "<repo>" -s read-only resume "$TID" - --json -c 'approval_policy="never"'`，stdin 要求回忆 D4 和 D5 的两个合成标记。退出 0，`thread.started.thread_id` 相同，最后回复两个标记均正确，`turn.completed.usage` 返回累计用量。 | `exec` 可以继续 App Server 的非临时线程，作后备时沿用已有 thread ID。技能加载仍需单独定稿。 |
+
+### 用量
+
+- D4 的 `thread/tokenUsage/updated.params.tokenUsage` 含 `total` 和 `last`，且同一轮收到四次。首轮最终 `total` 为 94,122 输入、76,544 缓存命中、256 输出；最后一次 `last` 为 23,734 输入、23,424 缓存命中、26 输出。D5 跨进程续接后，第一次续接最终累计为 118,120 输入、336 输出，差值对应这次续接；有些历史用量在恢复时重放。每轮采用最后累计快照减去启动基线，可防止重复。`turn/completed` 附带的轮次没有单独的用量字段。
+- 全轮实验以 9 个不同线程的最后累计值汇总（D10 与 D4、D5 共用线程，D6 的两次检测对照包含在内），共 **888,291 输入 token**（779,136 缓存命中）、**2,953 输出 token**（663 推理）。这是 CLI 报告口径，ChatGPT 登录没有给出美元用量。
+
+### 未完成 / 下一步
+
+交给 Claude 补齐 `docs/client.md` 第 5.2、9.4 节，尤其是启动 cwd、实际沙箱、停止归因和用量差值，再由 M5 实现。全局配置观察已记录，临时仓库的两条信任记录仍在本机。
