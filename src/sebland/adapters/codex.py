@@ -1,6 +1,7 @@
 """Codex CLI 的 stdout 是事件流，最终结果单独读取。"""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from sebland.adapters.base import CLIExitError, build_agent_env, reject_overrides, run_cli
@@ -9,7 +10,10 @@ from sebland.schema import STAGE_RESULT_SCHEMA, BadOutputError, StageResult, val
 
 
 class CodexAdapter:
-    def run(self, *, cwd: Path, prompt: str, run_dir: Path, config: Config) -> StageResult:
+    def run(
+        self, *, cwd: Path, prompt: str, run_dir: Path, config: Config,
+        on_spawn: Callable[[int], None] | None = None,
+    ) -> StageResult:
         settings = config.codex
         reject_overrides(settings.extra_args, {
             "-s", "--sandbox", "-C", "--cd", "--add-dir", "--worktree", "--trust",
@@ -30,7 +34,7 @@ class CodexAdapter:
         argv.extend(settings.extra_args)
         result = run_cli(
             argv, cwd=cwd, stdin_text=prompt, run_dir=run_dir, timeout_s=settings.timeout_s,
-            env=build_agent_env(settings.env_passthrough),
+            env=build_agent_env(settings.env_passthrough), on_spawn=on_spawn,
         )
         if result.returncode:
             raise CLIExitError(

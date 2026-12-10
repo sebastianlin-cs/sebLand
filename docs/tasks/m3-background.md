@@ -1,6 +1,6 @@
 # M3 后台运行与并行
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m3-background` · `/Users/xinjielin/.codex/worktrees/m3-background/sebLand`
 - **依据**：`docs/architecture.md` 第 3、5.1、6、7.5–7.8、8、9、13 节；`docs/client.md` 第 9.6 节（M5 的对话运行会复用本卡的后台启动）
@@ -88,8 +88,11 @@
 
 ## 交接
 
-- **分支与提交**：
-- **改动**：
+- **分支与提交**：`codex/m3-background`，worktree `/Users/xinjielin/.codex/worktrees/m3-background/sebLand`，基线 `657cb09`。本卡与实现位于同一提交，可用 `git log -1 --format=%H -- docs/tasks/m3-background.md` 查看。
+- **改动**：`run`、答完问题、批准和重试默认启动后台 runner。`run --fg` 仍可等待整个流程，`--no-run` 仍可只保存状态。新增 `logs` 和可跨阶段的 `logs -f`。后台启动最多等 3 秒，未就绪时提示查看任务状态。若 runner 仍在清理残留进程，它可以继续完成清理和启动。
 - **验证**：
-- **架构改动摘要**：
-- **未完成 / 下一步**：
+  - 2026-12-10 在 macOS 上运行 `uv run pytest`，171 项通过，耗时 41.90 秒。测试结束后核对进程表，无遗留的 runner 或假 CLI。
+  - 覆盖后台就绪、旧 PID 和启动失败、并行事件时间重叠、重复启动、定向停止、SIGKILL 恢复及进程组核对、SIGHUP 隔离、日志跟随、三种后台继续命令和隐藏的 `_runner`。两个旧测试文件各只有任务卡指定的一处修改。
+  - 用临时仓库和假 CLI 在本机伪终端中执行实际的 `sebland` 命令。关闭原伪终端后，启动 shell 收到 SIGHUP。新的伪终端用 `ls` 看到任务仍在运行，`logs -f` 跟到验收输出并退出，`show --json` 确认为 `review`。
+- **架构改动摘要**：在第 5.1、7.7、7.8 节记录 `child.json`、`on_spawn` 和恢复时的进程组核对，在第 8 节补充 `ls --json` 和 `show --json` 的派生字段 `interrupted`。
+- **未完成 / 下一步**：本机自动化工具无法操作 Terminal 窗口，实际关闭和重开窗口的人工核对留待验收。分支等待用户验收与合并。

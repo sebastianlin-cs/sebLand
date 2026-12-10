@@ -2,6 +2,7 @@
 
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -16,7 +17,10 @@ class VerifyResult:
     log_path: Path
 
 
-def run_verify(*, worktree: Path, accept: str, log_path: Path, timeout_s: float) -> VerifyResult:
+def run_verify(
+    *, worktree: Path, accept: str, log_path: Path, timeout_s: float,
+    on_spawn: Callable[[int], None] | None = None,
+) -> VerifyResult:
     started = time.monotonic()
     timestamp = datetime.now().astimezone().isoformat()
     with log_path.open("wb") as log:
@@ -32,6 +36,8 @@ def run_verify(*, worktree: Path, accept: str, log_path: Path, timeout_s: float)
             raise
         with process:
             try:
+                if on_spawn is not None:
+                    on_spawn(process.pid)
                 exit_code = process.wait(timeout=timeout_s)
                 signal_residual_processes(process)
             except subprocess.TimeoutExpired:

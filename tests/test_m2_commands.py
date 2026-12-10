@@ -240,7 +240,8 @@ def test_retry_prerequisites_and_verify_only(m2_flow, capsys):
     _worktree_in_review(task)
     (task.directory / "design.md").write_text("以前的设计")
     (task.directory / "result.md").write_text("以前的实现")
-    assert task.call("retry", "--from", "verify") == 0
+    assert task.call("retry", "--from", "verify", "--no-run") == 0
+    assert task.call("run", "--fg") == 0
     assert task.state()["status"] == "review" and task.agents() == []
     assert (task.directory / "design.md").read_text() == "以前的设计"
     assert (task.directory / "result.md").read_text() == "以前的实现"

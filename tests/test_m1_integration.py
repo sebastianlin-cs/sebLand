@@ -152,17 +152,28 @@ def test_running_task_rejects_second_run_without_mutating_state(flow, tmp_path, 
     assert state["status"] == "failed" and state["error"]["kind"] == "timeout"
 
 
-def test_requires_fg_and_valid_task_before_launch(flow):
+def test_background_launch_and_invalid_task_before_launch(flow):
     cli, _, task_id, task_dir, cli_log = flow()
     original = (task_dir / "state.json").read_bytes()
-    missing_flag = cli("run", task_id)
-    assert missing_flag.returncode == 2 and "请加 --fg" in missing_flag.stderr
     task = task_dir / "task.md"
-    task.write_text("\n".join(line for line in task.read_text().splitlines() if not line.startswith("accept:")))
+    task_text = task.read_text()
+    task.write_text("\n".join(line for line in task_text.splitlines() if not line.startswith("accept:")))
     bad_task = cli("run", task_id, "--fg")
     assert bad_task.returncode == 4 and "缺少必填字段：accept" in bad_task.stderr
     assert not cli_log.exists()
     assert (task_dir / "state.json").read_bytes() == original
+    task.write_text(task_text)
+    started = cli("run", task_id)
+    assert started.returncode == 0, started.stderr
+    assert (task_dir / "runner.log").is_file()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        state = json.loads((task_dir / "state.json").read_text())
+        if state["status"] == "review" and not (task_dir / "runner.pid").exists():
+            break
+        time.sleep(0.025)
+    else:
+        pytest.fail("后台 runner 未完成")
 
 
 def test_unwritable_event_log_leaves_task_created(flow):

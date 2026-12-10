@@ -1,27 +1,29 @@
-"""任务管理和前台运行命令。"""
+"""任务管理和运行命令。"""
 
 import argparse
-import fcntl
 import json
 import os
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import time
 import unicodedata
 import warnings
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
 from sebland.answers import append_answer
+from sebland.background import BackgroundStartError, runner_marker_is_active, start_background
 from sebland.config import Config, load_config
 from sebland.events import append_event
 from sebland.gitops import GitError, diffstat, remove_worktree, reset_worktree
 from sebland.ids import allocate_id, list_task_ids, resolve_id
 from sebland.lock import TaskLock, TaskLockedError, task_lock
 from sebland.paths import Paths, get_paths
-from sebland.runner import continue_task, run_task
+from sebland.runner import run_task, validate_run
 from sebland.state import STAGES, State, load_state, now_iso, save_state, transition
 from sebland.taskfile import read_task, render_task, validate_repo, validation_errors
 
@@ -112,13 +114,16 @@ def _parser() -> argparse.ArgumentParser:
     listing.add_argument("--all", action="store_true", help="包括已结束任务")
     show = commands.add_parser("show", help="查看任务", formatter_class=formatter)
     show.add_argument("id", help="任务编号或唯一缩写")
-    run = commands.add_parser("run", help="在前台运行任务", formatter_class=formatter)
+    run = commands.add_parser("run", help="在后台运行任务", formatter_class=formatter)
     run.add_argument("id", help="任务编号或唯一缩写")
     run.add_argument("--fg", action="store_true", help="在前台执行")
+    logs = commands.add_parser("logs", help="查看当前运行的输出", formatter_class=formatter)
+    logs.add_argument("id", help="任务编号或唯一缩写")
+    logs.add_argument("-f", dest="follow", action="store_true", help="跟随输出直到 runner 退出")
     manual = {}
     for name, help_text in (
         ("answer", "回答问题"), ("approve", "批准设计"), ("retry", "重试任务"),
-        ("stop", "请求停止前台运行"), ("accept", "接受验收结果"),
+        ("stop", "请求停止运行"), ("accept", "接受验收结果"),
         ("reject", "驳回验收结果"), ("clean", "清理任务 worktree"),
     ):
         command = commands.add_parser(name, help=help_text, formatter_class=formatter)
@@ -133,6 +138,9 @@ def _parser() -> argparse.ArgumentParser:
     manual["clean"].add_argument("--force", action="store_true", help="删除含未提交改动的任务 worktree")
     for command in (new, listing, show, run, *manual.values()):
         command.add_argument("--json", action="store_true", default=argparse.SUPPRESS, help="输出 JSON")
+    commands.metavar = "{" + ",".join(commands.choices) + "}"
+    internal = commands.add_parser("_runner")
+    internal.add_argument("id")
     return parser
 
 
@@ -168,6 +176,20 @@ def _new(args: argparse.Namespace, paths: Paths) -> int:
     return 0
 
 
+def _state_for_display(directory: Path) -> tuple[State, bool]:
+    state = load_state(directory)
+    if state.status == "running":
+        idle = _idle_task(directory)
+        if idle is not None:
+            # 锁可能在初次读取状态后刚刚释放。
+            return idle, idle.status == "running"
+    return state, False
+
+
+def _status_label(state: State, interrupted: bool = False) -> str:
+    return "中断" if interrupted else STATUS_LABELS[state.status]
+
+
 def _ls(args: argparse.Namespace, paths: Paths) -> int:
     states = []
     for task_id in list_task_ids(paths.tasks):
@@ -175,27 +197,27 @@ def _ls(args: argparse.Namespace, paths: Paths) -> int:
         # new 在原子 mkdir 后才写 state；尚未发布状态的目录不是可见任务。
         if not (directory / "state.json").exists():
             continue
-        state = load_state(directory)
+        state, interrupted = _state_for_display(directory)
         if args.all or state.status not in ("accepted", "rejected"):
-            states.append(state)
-    states.sort(key=lambda state: (datetime.fromisoformat(state.updated_at), state.id), reverse=True)
+            states.append((state, interrupted))
+    states.sort(key=lambda item: (datetime.fromisoformat(item[0].updated_at), item[0].id), reverse=True)
     if args.json:
-        _print_json([state.to_dict() for state in states])
+        _print_json([{**state.to_dict(), "interrupted": interrupted} for state, interrupted in states])
     elif not states:
         _print_line("暂无任务")
     else:
-        for state in states:
+        for state, interrupted in states:
             timestamp = datetime.fromisoformat(state.updated_at).astimezone().strftime("%m-%d %H:%M")
             count = f"?{len(state.pending_questions)}" if state.pending_questions else "-"
             _print_line(_truncate(
-                f"{state.id} {STATUS_LABELS[state.status]} {state.stage} {count} {timestamp} {state.title}"
+                f"{state.id} {_status_label(state, interrupted)} {state.stage} {count} {timestamp} {state.title}"
             ))
     return 0
 
 
 def _show(directory: Path, *, json_output: bool) -> int:
     try:
-        state = load_state(directory)
+        state, interrupted = _state_for_display(directory)
         try:
             errors = validation_errors(read_task(directory / "task.md"))
         except ValueError as exc:
@@ -214,7 +236,7 @@ def _show(directory: Path, *, json_output: bool) -> int:
             changes["diffstat_error"] = str(exc)
     if json_output:
         _print_json({
-            **state.to_dict(), "validation_errors": errors, "artifacts": artifacts,
+            **state.to_dict(), "interrupted": interrupted, "validation_errors": errors, "artifacts": artifacts,
             "recent_runs": recent_runs, **changes,
         })
     else:
@@ -224,7 +246,7 @@ def _show(directory: Path, *, json_output: bool) -> int:
         for label, value in (
             ("编号", state.id), ("标题", state.title), ("仓库", state.repo), ("基础分支", state.base),
             ("任务分支", state.branch), ("worktree", worktree_label),
-            ("状态", STATUS_LABELS[state.status]), ("阶段", state.stage), ("更新时间", state.updated_at),
+            ("状态", _status_label(state, interrupted)), ("阶段", state.stage), ("更新时间", state.updated_at),
         ):
             _print_line(f"{label}：{value}")
         _print_line(f"错误：{json.dumps(state.error, ensure_ascii=False) if state.error else '无'}")
@@ -258,9 +280,107 @@ def _show(directory: Path, *, json_output: bool) -> int:
     return 4 if errors else 0
 
 
+def _launch_task(directory: Path, json_output: bool) -> int:
+    with task_lock(directory):
+        validate_run(directory, load_state(directory))
+    task_id = directory.name
+    try:
+        ready = start_background(
+            [sys.executable, "-m", "sebland", "_runner", task_id],
+            log_path=directory / "runner.log", pid_path=directory / "runner.pid",
+        )
+    except BackgroundStartError as exc:
+        _print_line(exc, file=sys.stderr)
+        for line in exc.tail.splitlines():
+            _print_line(line, file=sys.stderr)
+        return exc.exit_code
+    if not ready:
+        return _report_run(load_state(directory), json_output)
+    if json_output:
+        _print_json(load_state(directory).to_dict())
+    else:
+        _print_line(f"{task_id} 已在后台运行")
+        _print_line(f"可用 sebland logs {task_id} -f 查看输出")
+    return 0
+
+
 def _run(args: argparse.Namespace, paths: Paths, config: Config) -> int:
-    state = run_task(resolve_id(paths.tasks, args.id), paths, config)
-    return _report_run(state, args.json)
+    task_id = resolve_id(paths.tasks, args.id)
+    if not args.fg:
+        return _launch_task(paths.task(task_id), args.json)
+    return _report_run(run_task(task_id, paths, config), args.json)
+
+
+def _run_internal(task_id: str, paths: Paths, config: Config) -> int:
+    deadline = time.monotonic() + 1.0
+    while True:
+        try:
+            state = run_task(task_id, paths, config)
+        except TaskLockedError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise
+            time.sleep(min(remaining, 0.05))
+        else:
+            # 如果父进程错过了短暂的就绪标记，从最终状态报告运行结果。
+            _report_run(state, False)
+            return 0
+
+
+def _stream_run_log(directory: Path, run: dict, *, latest: bool, offset: int = 0) -> int:
+    stage = run["stage"]
+    archived = directory / "runs" / f"{stage}-{run['n']}"
+    path = archived / ("verify.log" if stage == "verify" else "stdout.log")
+    try:
+        if stage == "verify" and latest and (run["ended_at"] is None or not path.is_file()):
+            path = directory / "verify.log"
+            # 重新开始 verify 后，旧文件可能在新命令打开日志之前仍可见。
+            if path.stat().st_mtime < datetime.fromisoformat(run["started_at"]).timestamp():
+                return offset
+        with path.open("rb") as log:
+            log.seek(offset)
+            shutil.copyfileobj(log, sys.stdout.buffer)
+            sys.stdout.buffer.flush()
+            return log.tell()
+    except FileNotFoundError:
+        return offset
+
+
+def _logs(directory: Path, *, follow: bool) -> int:
+    if not follow:
+        runs = load_state(directory).runs
+        if runs:
+            _stream_run_log(directory, runs[-1], latest=True)
+        return 0
+
+    pid_path = directory / "runner.pid"
+    try:
+        marker = pid_path.open(encoding="utf-8")
+    except FileNotFoundError:
+        marker = nullcontext()
+    try:
+        with marker as current:
+            index, offset = None, 0
+            while True:
+                active = current is not None and runner_marker_is_active(current, pid_path)
+                state = load_state(directory)
+                if index is None:
+                    index = max(0, len(state.runs) - 1)
+                while index < len(state.runs):
+                    latest = index == len(state.runs) - 1
+                    offset = _stream_run_log(directory, state.runs[index], latest=latest, offset=offset)
+                    if latest:
+                        break
+                    index, offset = index + 1, 0
+                if not active:
+                    state, interrupted = _state_for_display(directory)
+                    if offset:
+                        print()
+                    _print_line(f"{state.id} {_status_label(state, interrupted)}")
+                    return 0
+                time.sleep(0.05)
+    except KeyboardInterrupt:
+        return 0
 
 
 def _report_run(state: State, json_output: bool) -> int:
@@ -422,19 +542,6 @@ def _clean_task(args: argparse.Namespace, directory: Path, state: State, lock: T
     return 0
 
 
-def _runner_marker_is_active(marker, path: Path) -> bool:
-    try:
-        if not os.path.samestat(os.fstat(marker.fileno()), path.lstat()):
-            return False
-        fcntl.flock(marker.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except FileNotFoundError:
-        return False
-    except BlockingIOError:
-        return True
-    fcntl.flock(marker.fileno(), fcntl.LOCK_UN)
-    return False
-
-
 def _idle_task(directory: Path) -> State | None:
     try:
         with task_lock(directory):
@@ -456,7 +563,7 @@ def _stop(directory: Path, *, timeout_s: float = 15.0, poll_s: float = 0.2) -> i
     except FileNotFoundError as exc:
         raise ValueError("任务锁已占用，但没有正在运行的 runner") from exc
     with marker:
-        if not _runner_marker_is_active(marker, path):
+        if not runner_marker_is_active(marker, path):
             raise ValueError("runner.pid 已失效")
         entry = json.load(marker)
         pid = entry.get("pid") if isinstance(entry, dict) else None
@@ -474,7 +581,7 @@ def _stop(directory: Path, *, timeout_s: float = 15.0, poll_s: float = 0.2) -> i
                 return 0
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                if not _runner_marker_is_active(marker, path):
+                if not runner_marker_is_active(marker, path):
                     _print_line("原 runner 已退出，任务锁仍被占用", file=sys.stderr)
                     return 1
                 try:
@@ -486,7 +593,7 @@ def _stop(directory: Path, *, timeout_s: float = 15.0, poll_s: float = 0.2) -> i
             time.sleep(min(remaining, poll_s))
 
 
-def _manual(args: argparse.Namespace, paths: Paths, config: Config) -> int:
+def _manual(args: argparse.Namespace, paths: Paths) -> int:
     directory = paths.task(resolve_id(paths.tasks, args.id))
     if args.command == "stop":
         return _stop(directory)
@@ -504,21 +611,17 @@ def _manual(args: argparse.Namespace, paths: Paths, config: Config) -> int:
             state = _retry(args, directory, state, lock, paths)
         if state is None:
             return 0
-        if state.status == "running":
-            if not args.no_run:
-                append_event(directory, "run_started", {"id": state.id}, lock)
-                state = continue_task(directory, lock, state, paths=paths, config=config)
-            elif not args.json:
-                _print_line(f"已保存，可用 sebland run {state.id} --fg 继续")
-                return 0
-        return _report_run(state, args.json)
+    if state.status == "running":
+        if not args.no_run:
+            return _launch_task(directory, args.json)
+        if not args.json:
+            _print_line(f"已保存，可用 sebland run {state.id} 继续")
+            return 0
+    return _report_run(state, args.json)
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    if args.command == "run" and not args.fg:
-        _print_line("后台运行将在 M3 提供，请加 --fg", file=sys.stderr)
-        return 2
     try:
         with warnings.catch_warnings(record=True) as notices:
             warnings.simplefilter("always")
@@ -532,9 +635,13 @@ def main(argv: list[str] | None = None) -> int:
             return _ls(args, paths)
         if args.command == "run":
             return _run(args, paths, config)
+        if args.command == "_runner":
+            return _run_internal(resolve_id(paths.tasks, args.id), paths, config)
+        if args.command == "logs":
+            return _logs(paths.task(resolve_id(paths.tasks, args.id)), follow=args.follow)
         if args.command == "show":
             return _show(paths.task(resolve_id(paths.tasks, args.id)), json_output=args.json)
-        return _manual(args, paths, config)
+        return _manual(args, paths)
     except (_UsageError, EOFError) as exc:
         _print_line(str(exc) or "输入已结束", file=sys.stderr)
         return 2

@@ -3,7 +3,7 @@
 import os
 import subprocess
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -37,7 +37,10 @@ class CLITimeoutError(TimeoutError):
 
 
 class Adapter(Protocol):
-    def run(self, *, cwd: Path, prompt: str, run_dir: Path, config: Config) -> StageResult: ...
+    def run(
+        self, *, cwd: Path, prompt: str, run_dir: Path, config: Config,
+        on_spawn: Callable[[int], None] | None = None,
+    ) -> StageResult: ...
 
 
 def build_agent_env(
@@ -54,7 +57,7 @@ def build_agent_env(
 
 def run_cli(
     argv: Sequence[str], *, cwd: Path, stdin_text: str, run_dir: Path, timeout_s: float,
-    env: Mapping[str, str],
+    env: Mapping[str, str], on_spawn: Callable[[int], None] | None = None,
 ) -> CLIResult:
     stdout_path, stderr_path = run_dir / "stdout.log", run_dir / "stderr.log"
     started = time.monotonic()
@@ -68,6 +71,8 @@ def run_cli(
             raise CLIExitError(f"无法启动 {argv[0]}：{exc}", returncode=None) from exc
         with process:
             try:
+                if on_spawn is not None:
+                    on_spawn(process.pid)
                 process.communicate(stdin_text.encode("utf-8"), timeout=timeout_s)
             except subprocess.TimeoutExpired as exc:
                 terminate_process_group(process)

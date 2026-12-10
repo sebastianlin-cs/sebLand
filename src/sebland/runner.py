@@ -1,10 +1,12 @@
-"""前台阶段执行，统一维护任务状态和产物。"""
+"""阶段执行，统一维护任务状态和产物。"""
 
 import fcntl
 import json
 import os
 import shutil
 import signal
+import subprocess
+import sys
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -19,6 +21,7 @@ from sebland.events import append_event
 from sebland.gitops import GitError, commit_changes, ensure_worktree
 from sebland.lock import TaskLock, task_lock
 from sebland.paths import Paths
+from sebland.proc import terminate_process_group_by_id
 from sebland.prompts import render_design_prompt, render_implement_prompt
 from sebland.schema import BadOutputError
 from sebland.state import State, allowed_transitions, load_state, now_iso, save_state, transition
@@ -78,6 +81,41 @@ def _runner_pid(task_dir: Path):
             temporary.unlink(missing_ok=True)
 
 
+def _process_start_time(group: int) -> str:
+    result = subprocess.run(
+        ["ps", "-o", "lstart=", "-p", str(group)], env={**os.environ, "LC_ALL": "C"},
+        capture_output=True, text=True, check=False,
+    )
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _recover_child(task_dir: Path) -> None:
+    path = task_dir / "child.json"
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return
+    except ValueError:
+        record = None
+    group = record.get("pgid") if isinstance(record, dict) else None
+    started = record.get("started") if isinstance(record, dict) else None
+    if type(group) is int and 1 < group < 2**31:
+        try:
+            matches = (
+                os.getpgid(group) == group and isinstance(started, str)
+                and bool(started) and _process_start_time(group) == started
+            )
+        except ProcessLookupError:
+            matches = False
+        if matches:
+            terminate_process_group_by_id(group)
+        else:
+            print(f"警告：可能有残留进程（进程组 {group}）", file=sys.stderr)
+    else:
+        print("警告：child.json 无效，可能有残留进程", file=sys.stderr)
+    path.unlink()
+
+
 def _read_task(task_dir: Path) -> tuple[str, TaskSpec]:
     try:
         task_text = _read_text(task_dir / "task.md")
@@ -90,14 +128,21 @@ def _read_task(task_dir: Path) -> tuple[str, TaskSpec]:
     return task_text, spec
 
 
+def validate_run(task_dir: Path, state: State) -> TaskSpec:
+    if state.status not in ("created", "running"):
+        options = "、".join(f"{status}/{stage}" for status, stage in allowed_transitions(state)) or "无"
+        raise ValueError(f"当前状态 {state.status}/{state.stage} 不允许 run；可转移状态：{options}")
+    _, spec = _read_task(task_dir)
+    return spec
+
+
 def run_task(task_id: str, paths: Paths, config: Config) -> State:
     task_dir = paths.task(task_id)
     with task_lock(task_dir) as lock:
         state = load_state(task_dir)
-        if state.status not in ("created", "running"):
-            options = "、".join(f"{status}/{stage}" for status, stage in allowed_transitions(state)) or "无"
-            raise ValueError(f"当前状态 {state.status}/{state.stage} 不允许 run；可转移状态：{options}")
-        _, spec = _read_task(task_dir)
+        spec = validate_run(task_dir, state)
+        if state.status == "running":
+            _recover_child(task_dir)
         append_event(task_dir, "run_started", {"id": task_id}, lock)
         if state.status == "created":
             state = transition(state, "running", stage="design")
@@ -146,6 +191,29 @@ class _Runner:
     def _event(self, event_type: str, **data) -> None:
         append_event(self.task_dir, event_type, data, self.lock)
 
+    def _record_child(self, group: int) -> None:
+        started = _process_start_time(group)
+        if not started:
+            return
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=self.task_dir, prefix=".child-", delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                json.dump({"pgid": group, "started": started}, stream)
+                stream.flush()
+                os.replace(temporary, self.task_dir / "child.json")
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    @contextmanager
+    def _track_child(self):
+        try:
+            with self.stop.interruptible():
+                yield
+        finally:
+            (self.task_dir / "child.json").unlink(missing_ok=True)
+
     def run(self) -> State:
         while self.state.status == "running":
             if self.stop.requested:
@@ -176,10 +244,10 @@ class _Runner:
                 if not self.state.worktree:
                     raise GitError("验收需要任务 worktree")
                 log_path = self.task_dir / "verify.log"
-                with self.stop.interruptible():
+                with self._track_child():
                     result = run_verify(
                         worktree=Path(self.state.worktree), accept=self.spec.accept,
-                        log_path=log_path, timeout_s=self.config.verify.timeout_s,
+                        log_path=log_path, timeout_s=self.config.verify.timeout_s, on_spawn=self._record_child,
                     )
                 self.stop.check()
                 shutil.copyfile(log_path, directory / "verify.log")
@@ -252,8 +320,10 @@ class _Runner:
             document = "result.md"
 
         (directory / "prompt.md").write_text(prompt, encoding="utf-8")
-        with self.stop.interruptible():
-            result = adapter.run(cwd=cwd, prompt=prompt, run_dir=directory, config=self.config)
+        with self._track_child():
+            result = adapter.run(
+                cwd=cwd, prompt=prompt, run_dir=directory, config=self.config, on_spawn=self._record_child,
+            )
         self.stop.check()
         entry["exit_code"] = 0
         payload = asdict(result)

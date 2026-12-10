@@ -125,6 +125,7 @@ $SEBLAND_HOME/
     verify.log      # 验收输出
     runner.log      # runner 进程的 stdout/stderr
     runner.pid      # runner 持锁期间存在：{"pid": 进程号}
+    child.json      # 阶段子进程运行期间存在：{"pgid": 进程组号, "started": 组长的启动时间}
     .lock
     runs/<stage>-<n>/
       prompt.md     # 实际发给 CLI 的提示词
@@ -390,6 +391,7 @@ git -C <worktree> diff --cached --quiet || git -C <worktree> commit -m "sebland:
   3. runner 把 `StopRequested` 和 `KeyboardInterrupt` 同样处理：`failed`，`error.kind = "stopped"`，记录 `stopped` 和 `failed` 事件，不提交、不验收。前台进程的退出码：Ctrl-C 为 130，stop 为 143。
   4. `stop ID`：先试着拿锁。拿到了说明没有 runner 在运行，释放后退出 4（状态为 running 时提示「任务已中断，可用 run 继续」）。拿不到就读 `runner.pid`，发 SIGTERM，每 0.2 秒检查一次锁，最多等 15 秒；锁释放后输出最终状态，退出 0。超时则对 runner 发 SIGKILL，提示「runner 未响应，已强制结束，子进程可能残留」，退出 1；此时任务显示为中断，残留进程在 M3 处理。
 - **验收命令的残留进程**（M2）：`run_verify()` 在 `sh` 正常结束后，对它的进程组补发一次 SIGTERM，清理验收命令用 `&` 留下的进程。`ProcessLookupError` 视为已结束；`PermissionError` 同样忽略（macOS 上组里只剩僵尸进程时 `killpg` 返回 EPERM）。这一步不能改变验收结果。
+- **中断后的残留进程**（M3）：阶段子进程启动后，runner 用 `LC_ALL=C ps -o lstart= -p <pgid>` 查询组长的启动时间，原子写入 `child.json`，子进程结束后删除。恢复中断时，runner 先拿任务锁，再检查这份记录，完成处理后才发布新的 `runner.pid`。组长仍在且启动时间一致时，按本节退出流程终止整个进程组。组长已离开或启动时间不一致时，只提示「可能有残留进程（进程组 N）」。处理后删除旧记录。
 
 ### 7.8 模块接口
 
@@ -448,7 +450,7 @@ def render_implement_prompt(
 
 ```python
 # adapters/base.py
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -479,17 +481,19 @@ def build_agent_env(
 
 def run_cli(
     argv: Sequence[str], *, cwd: Path, stdin_text: str,
-    run_dir: Path, timeout_s: float, env: Mapping[str, str]
+    run_dir: Path, timeout_s: float, env: Mapping[str, str],
+    on_spawn: Callable[[int], None] | None = None,
 ) -> CLIResult: ...
 
 class Adapter(Protocol):
     def run(
         self, *, cwd: Path, prompt: str,
-        run_dir: Path, config: Config
+        run_dir: Path, config: Config, on_spawn: Callable[[int], None] | None = None,
     ) -> StageResult: ...
 ```
 
 - `run_dir` 由 C 先创建。`run_cli()` 以参数列表启动进程、`start_new_session=True`，从 stdin 传文本，写 `run_dir/stdout.log` 和 `stderr.log`，用单调时钟计算耗时；不分配运行编号、不写 output.json 或全局状态。
+- 两个适配器都把可选的 `on_spawn` 传给 `run_cli()`。子进程启动后、等待退出前，用进程组号调用一次。runner 通过这个回调记录第 7.7 节的 `child.json`。
 - 正常结束（包括非零退出）返回 `CLIResult`；启动失败抛 `CLIExitError(returncode=None)`，超时完成第 7.7 节的进程组终止后抛 `CLITimeoutError`。等待期间被其他任何异常打断（包括 `KeyboardInterrupt`）时，按第 7.7 节终止进程组后原样重新抛出，不转换成上面两种异常。适配器把非零退出或 Claude 明确的逻辑错误封装转换为 `CLIExitError`，该异常公开 `.returncode`，保留真实退出码（逻辑错误可能为 0），`str(exc)` 为可读原因。所有错误保留已产生的日志；C 自行测量整个阶段耗时。
 - `claude.py` 导出无构造参数的 `ClaudeAdapter`，`codex.py` 导出无构造参数的 `CodexAdapter`，均实现上述 `run()`。接收完整 M0 `Config`，各自取 `.claude` / `.codex`；不把协议参数收窄成不同的配置子类。
 - 适配器按「非零进程退出 → Claude 明确的逻辑错误封装 → 提取结构化结果 → schema 校验」顺序处理，避免失败输出缺少结果字段时误报 bad_output。
@@ -541,6 +545,7 @@ def diffstat(*, worktree: Path, base_sha: str) -> str: ...
 
 ```python
 # verify.py
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -552,11 +557,13 @@ class VerifyResult:
 
 def run_verify(
     *, worktree: Path, accept: str,
-    log_path: Path, timeout_s: float
+    log_path: Path, timeout_s: float, on_spawn: Callable[[int], None] | None = None,
 ) -> VerifyResult: ...
 ```
 
 调用 `/bin/sh -c <accept>`，在 worktree 中写指定日志，内容遵循第 7.4 节。成功、非零退出和超时都返回 VerifyResult；超时完成进程组清理后返回 124，不抛 A 的超时异常。等待期间被其他任何异常打断（包括 `KeyboardInterrupt`）时，按第 7.7 节终止进程组后原样重新抛出。验收命令继承 sebland 的完整环境（不用白名单），因为它是用户自己的测试命令。无法启动进程或写验收日志的系统错误保留为 `OSError`，由 C 记录执行失败；B 不依赖 A 的异常类型。
+
+可选的 `on_spawn` 在验收 shell 启动后、等待退出前以进程组号调用一次，用于记录 `child.json`。
 
 #### C：归档、异常映射与公共超时 helper
 
@@ -583,9 +590,12 @@ A 的 run_cli 与 B 的 run_verify 在并行阶段各自实现第 7.7 节的清�
 from subprocess import Popen
 
 def terminate_process_group(process: Popen, *, grace_s: float = 10.0) -> None: ...
+def terminate_process_group_by_id(group: int, *, grace_s: float = 10.0) -> None: ...
 ```
 
 helper 使用 `pgid=process.pid`（调用方以 start_new_session 启动），对组发送 SIGTERM，宽限期后对仍存活的组发送 SIGKILL，最终回收父进程；父进程先退出也不能跳过仍存活子进程的清理，ProcessLookupError 视为组已消失。不反向导入 A/B、runner 或状态层。
+
+M3 恢复中断时，runner 核对残留进程组的身份后调用 `terminate_process_group_by_id()`，使用同样的信号与宽限期。原进程组由系统回收。
 
 **M1 前台行为（用户已确认）**：`run ID` 未带 `--fg` 时输出「后台运行将在 M3 提供，请加 --fg」，退出码 2，不改状态、不启动进程；M3 再提供默认后台。设计闸门和自动提交的默认策略仍按第 2、15 节保留待确认，测试显式设置，不将本条确认扩展为默认策略确认。
 
@@ -632,6 +642,7 @@ def continue_task(
 
 - **锁**：`tasks/<ID>/.lock`，用 `fcntl.flock(LOCK_EX | LOCK_NB)`。runner 在整个运行期间持锁；`answer`、`approve`、`retry`、`accept`、`reject`、`clean` 修改状态前也要拿锁，拿不到就返回退出码 4「任务正在运行」。进程崩溃时 flock 会随之自动释放，不会留下死锁。
 - **崩溃恢复**：如果读到 `status = running` 但锁是空闲的，说明 runner 已经意外退出。`show` 和 `ls` 显示为「中断」（M3），`run` 可以从当前阶段继续（M2）。继续前，把 `runs` 中 `ended_at` 为 null 的旧条目补上结束时间，`outcome` 记为 `interrupted`。
+  `ls --json` 和 `show --json` 的每个任务都包含派生布尔字段 `interrupted`，按读取时的状态和锁计算。这个字段只出现在输出里，`state.json` 仍保存 `status = running`。
 - **后台启动**（M3）：`sebland run ID` 默认在后台运行：
 
 ```python

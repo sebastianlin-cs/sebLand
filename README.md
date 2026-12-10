@@ -105,16 +105,20 @@ sebland show 任务编号 --json
 
 `new` 可省略 `--accept` 先创建草稿，`show` 会提示缺少必填字段并返回 4。交互式终端设置了 `$EDITOR` 时，`new` 会打开它；`--no-edit` 可跳过。`ls` 默认隐藏已接受、已拒绝的任务，`--all` 显示全部。普通输出使用中文和 60 列窄屏布局，`ls`、`show` 支持 `--json`。
 
-### M1 前台运行
+### 运行任务与查看日志
 
 登录 Claude CLI 和 Codex CLI。创建任务时指定目标仓库和验收命令，在 `task.md` 里补充目标和预期结果。把下面的 `ID` 换成任务编号或唯一缩写。
 
 ```sh
-sebland run ID --fg
+sebland run ID
+sebland logs ID
+sebland logs ID -f
 sebland show ID --json
 ```
 
-前台流程由 Claude 在原仓库读代码并写设计，再由 Codex 在任务 worktree 中实现。sebland 在该 worktree 执行验收。任务进入 `review` 后，可从 `show` 读取验收退出码和日志路径。若 Claude 或 Codex 提问，或配置要求审阅设计，流程停在 `waiting_user`。M1 需要显式传入 `--fg`。
+任务默认在后台运行，关掉终端或断开 SSH 后会继续。加 `--fg` 可在当前终端等待结果。Claude 在原仓库读代码并写设计，再由 Codex 在任务 worktree 中实现，sebland 最后在该 worktree 执行验收。任务进入 `review` 后，可从 `show` 读取验收退出码和日志路径。若 Claude 或 Codex 提问，或配置要求审阅设计，流程停在 `waiting_user`。
+
+`logs` 显示最新一轮阶段输出，验收期间读取 `verify.log`。加 `-f` 会跟随阶段切换，runner 结束后显示任务状态并退出。Claude 的设计输出使用 JSON，可能在阶段结束时才出现。后台 runner 自身的诊断写入 `runner.log`，路径可通过 `show` 查看。
 
 Claude 和 Codex 默认接收基本系统变量和各自的配置目录。若需要额外的代理或认证环境变量，在 `config.toml` 的 `[claude]` 或 `[codex]` 中用 `env_passthrough` 列出变量名，值仍从当前终端读取。验收命令继承当前环境。
 
@@ -132,8 +136,8 @@ sebland reject ID
 sebland clean ID
 ```
 
-答完全部问题、批准设计或重试时，任务会继续在前台运行。加 `--no-run` 可先保存状态，再执行 `sebland run ID --fg`。终端里运行 `sebland answer ID` 可以逐题回答，已保存的回答在中断后仍保留。
+答完全部问题、批准设计或重试时，任务会在后台继续。加 `--no-run` 可先保存状态，再执行 `sebland run ID`。终端里运行 `sebland answer ID` 可以逐题回答，已保存的回答在中断后仍保留。
 
-`stop` 请求正在运行的 runner 停下。进程意外退出后，如果任务仍是 `running`，用 `sebland run ID --fg` 从当前阶段重新开始。重试会保留 `*.prev.*` 产物。`retry --reset` 需要在终端输入 `y`，会恢复任务 worktree 到初始提交并删除未忽略的未跟踪文件。
+`stop` 请求正在运行的 runner 停下。状态仍是 `running` 且任务锁空闲时，`ls` 和 `show` 显示「中断」，JSON 输出中的 `interrupted` 为 `true`。用 `sebland run ID` 从当前阶段重新开始。重试会保留 `*.prev.*` 产物。`retry --reset` 需要在终端输入 `y`，会恢复任务 worktree 到初始提交并删除未忽略的未跟踪文件。
 
 验收后可接受或驳回结果，再清理 worktree。`accept` 会给出可复制的 Git 合并命令，目标分支由你合并。`clean` 保留任务分支，worktree 有未提交改动时需显式加 `--force`。
