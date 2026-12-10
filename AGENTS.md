@@ -7,7 +7,7 @@
 - 主工程目录：`/Users/xinjielin/Developer/sebLand/`。在 Git worktree 中开发时，以当前 worktree 的仓库根目录为准。
 - 开始前确认 `pwd`、`git rev-parse --show-toplevel` 和 `git status --short --branch`，避免在其他目录写入代码。
 - Obsidian 笔记目录和旧项目目录不属于本次开发写入范围。除非用户明确要求，不迁移、同步、重命名或修改它们，也不创建指向它们的符号链接。
-- 技术栈已定为 Python ≥ 3.12 + uv，运行时只用标准库，测试用 pytest。代码尚未开始实现；在实际建立之前，不要虚构安装、运行或测试命令，建立后更新 README。
+- 技术栈：核心、命令行和本地服务用 Python ≥ 3.12 + uv，运行时只用标准库，测试用 pytest。桌面客户端在 `desktop/`，用 Node 24 + npm、TypeScript、Electron、React + Vite，测试用 Vitest；npm 依赖只放在 `desktop/` 下。安装、运行和检查命令以 `README.md` 和 `desktop/README.md` 为准；还没有建立的部分不要虚构命令，建立后更新对应的 README。
 
 ## 文档分层
 

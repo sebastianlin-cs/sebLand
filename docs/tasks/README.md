@@ -29,9 +29,10 @@
 | [M1-B Git 隔离与独立验收](m1-b-git-verify.md) | 已完成 | Codex |
 | [M1-C 前台主链路集成与真实试跑](m1-c-integration.md) | 已完成 | Codex |
 | [M2 人工介入与恢复](m2-intervention.md) | 已完成 | Codex |
-| [M3 后台运行与并行](m3-background.md) | 草稿 | Codex |
+| [M3 后台运行与并行](m3-background.md) | 待开始 | Codex |
 | [M4 客户端实测](m4-client-probe.md) | 已完成 | Codex |
 | [M4b Codex App Server 实测](m4b-codex-app-server.md) | 待开始 | Codex |
+| [M6 桌面客户端](m6-desktop.md) | 待开始 | Codex |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
@@ -65,7 +66,7 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 - **M7 中控**在 M5、M6 之后；用户选定模型 API 后，先出一张实测卡。
 - **手机接续延后**（[`later-phone.md`](later-phone.md)），客户端做完后按新的方式重新设计。
 - **M2、M4 已完成**（2026-12-09）：都已复核并合入 main。
-- **接下来**：`docs/client.md` 已按 M4 的结论定稿（v0.3），用户确认后由 Claude 起草 M5、M6 的卡；M4b 已定稿，可以派活：新开一个 Codex 会话，说「读 `docs/tasks/m4b-codex-app-server.md`，按卡开始。」**M3 仍是草稿**：派活前由用户逐条答复「待确认」（或授权 Claude 按建议定稿），再把状态改为「待开始」。
+- **接下来**（2026-12-09）：M3、M4b、M6 都已定稿，负责文件互不重叠，可以同时派给三个 Codex 会话，分别说：「读 `docs/tasks/m3-background.md`，按卡开始。」「读 `docs/tasks/m4b-codex-app-server.md`，按卡开始。」「读 `docs/tasks/m6-desktop.md`，按卡开始。」M5 的卡等 M3、M4b 交接后由 Claude 起草。
 - 第 13 节说从 M2 起可以用 sebland 自己来跑 sebLand 的开发任务。是否这样做由用户决定，不影响卡的内容。
 
 注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。

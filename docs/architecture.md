@@ -38,7 +38,7 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | agent CLI 的环境变量 | 白名单：基本变量 + `SEBLAND_FAKE_*` + 配置 `env_passthrough`；不继承外层 agent 会话的变量 | 用户已确认（2026-12-09） |
 | M1 前台入口 | `run ID` 必须带 `--fg`；缺少时提示后台将在 M3 提供并退出 2 | 用户已确认（2026-12-09） |
 | M2 范围 | answer、approve、retry、stop、accept、reject、clean 都在 M2；answer/approve/retry 之后在前台继续运行，M3 再改为后台 | 用户已确认（2026-12-09） |
-| 桌面客户端 | Electron 桌面壳 + React/Vite 界面 + Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
+| 桌面客户端 | Electron 桌面壳 + React/Vite 界面（TypeScript）+ Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
 | 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；@ 多个 agent 时并行；改动不自动提交 | 用户已确认（2026-12-09） |
 | 中控 | 先留 provider 接口，具体模型由用户以后选定；选定前不启用，没有 @ 的消息发给上一个回复的 agent | 用户已确认（2026-12-09） |
 | agent 的个人设置 | 对话中的 agent 沿用本机 CLI 的个人设置（Claude 的设置、插件和 MCP；Codex 的 `config.toml`），agent 之间的差别只靠每次运行叠加的参数。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-09） |

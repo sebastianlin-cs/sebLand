@@ -22,7 +22,7 @@
 | --- | --- | --- |
 | 客户端形态 | 桌面 app | 用户已确认（2026-12-09） |
 | 桌面壳 | Electron（见第 3 节） | 用户已确认（2026-12-09） |
-| 前端技术 | React + Vite | 用户已确认（2026-12-09） |
+| 前端技术 | React + Vite，用 TypeScript | 用户已确认（2026-12-09） |
 | 前端由谁实现 | Codex（与后端各开一个会话并行） | 用户已确认（2026-12-09） |
 | 工作目录 | 默认直接在项目目录工作，会话可以切换成独立 worktree；同一目录同一时间只有一个可写运行（第 7 节） | 用户已确认（2026-12-09） |
 | 提交 | 对话模式不自动提交，改动由你在界面上看过 diff 后决定（第 7 节） | 用户已确认（2026-12-09） |
@@ -458,7 +458,7 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 - **目录**：仓库里新建 `desktop/`，包含 Electron 主进程、preload 和 React + Vite 界面。preload 只暴露最少的接口；开启 `contextIsolation`，关闭 `nodeIntegration`，设置 CSP。
 - **主进程**：找到 `sebland` 命令并启动 `sebland serve`，读取端口和令牌后加载界面。退出时关闭后端，但后台 runner 继续运行。同一时间只开一个 app 实例；界面里的外部链接用系统浏览器打开。
 - **环境变量**：从 Finder 或 Dock 打开时，PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，找不到 `~/.local/bin` 里的命令（C2）。
-  - 主进程启动后端前，先运行 `$SHELL -ilc env`（实测 21 毫秒），设 3 秒超时，只取其中的 `PATH`，用它查找并启动 `sebland serve`。
+  - 主进程启动后端前，先运行 `$SHELL -ilc env`（实测 21 毫秒），设 3 秒超时，只取其中的 `PATH` 和 `SEBLAND_HOME`（如果设置了，保证 app 和终端里的 `sebland` 用同一个数据目录），用它们查找并启动 `sebland serve`。
   - 超时或失败时，退回在 PATH 前加上 `~/.local/bin`。
   - agent 运行时的环境仍按架构第 7.8 节的白名单构建。
 - **系统通知**：收到 `/api/stream` 的 `notify` 时，如果窗口不在前台，弹出 macOS 通知。
@@ -477,7 +477,7 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 - **M2、M3**：M2 的 stop 和继续运行机制、M3 的后台 runner，都是客户端的基础。
 - **手机接续延后**：原 M4 卡改为 `docs/tasks/later-phone.md`，状态「延后」。到时候大概率不再走 SSH，而是让手机直接打开本地服务的网页（需要把访问限制在可信网络里，例如 Tailscale），具体到时再设计。
 - **环境变量白名单**（架构第 7.8 节）同样适用于对话中启动的 CLI。
-- **`AGENTS.md` 的技术栈**：M6 开始前要补上 `desktop/` 的 Node 技术栈（版本见第 10 节）。这是共同规则，由用户确认后修改。
+- **`AGENTS.md` 的技术栈**：已按用户确认补上 `desktop/`（TypeScript、Electron、React + Vite，2026-12-09；版本见第 10 节）。
 
 ## 12. 里程碑
 
@@ -488,7 +488,7 @@ TaskSummary  {id, title, status, stage, updated_at}  # 与 sebland ls --json 的
 | M4 客户端实测与接口 | 已完成：Codex 实测，Claude 据此定稿第 5、9 节（本文 v0.3） | — |
 | **M4b Codex App Server 实测** | 用户决定对话里的 Codex 用 App Server 之后补测（`docs/tasks/m4b-codex-app-server.md`），结论补进第 5.2、9.4 节。只做实测，可以和 M3、M6 同时进行 | — |
 | **M5 本地服务** | 项目、会话、agent 配置、对话运行（续接、上下文共享、写锁、停止）、`sebland serve`、SSE | M3、M4b |
-| **M6 桌面客户端** | Electron + React：左栏、对话区、@ 补全、实时输出、任务卡片、通知。先用假数据对接第 9 节的契约，与 M5 并行 | 第 9 节契约 |
+| **M6 桌面客户端** | Electron + React：左栏、对话区、@ 补全、实时输出、任务卡片、通知。先用假服务对接第 9 节的契约，与 M5 并行（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
 | **M7 中控** | provider 接口、托管循环、分派工具、确认卡片、花费上限。provider 由你选定后，先出一张实测卡 | M5、M6 |
 | 以后 | 手机接续、接入 Gemini 等第三个 CLI、独立 worktree 之外的更多隔离方式 | — |
 
