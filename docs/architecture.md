@@ -35,6 +35,10 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 子进程被打断 | `run_cli()`、`run_verify()` 等待期间被任何异常打断时，先终止整个进程组再重新抛出 | 用户已确认（2026-12-09） |
 | agent CLI 的环境变量 | 白名单：基本变量 + `SEBLAND_FAKE_*` + 配置 `env_passthrough`；不继承外层 agent 会话的变量 | 用户已确认（2026-12-09） |
 | M1 前台入口 | `run ID` 必须带 `--fg`；缺少时提示后台将在 M3 提供并退出 2 | 用户已确认（2026-12-09） |
+| M2 范围 | answer、approve、retry、stop、accept、reject、clean 都在 M2；answer/approve/retry 之后在前台继续运行，M3 再改为后台 | 用户已确认（2026-12-09） |
+| 中断后继续 | `run` 也接受「running 且锁空闲」（中断）的任务，从当前阶段继续 | 用户已确认（2026-12-09） |
+| stop | runner 写 `runner.pid`；stop 向 runner 发 SIGTERM，由持锁的 runner 自己清理并写 failed/stopped | 用户已确认（2026-12-09） |
+| 非终端的确认 | 需要输入 `y` 确认的操作（`retry --reset`）在非终端里直接拒绝，退出码 2 | 用户已确认（2026-12-09） |
 
 本机环境（2026-12-09 核实）：Claude Code 2.1.341，Codex CLI 0.174.0-alpha.17，uv 0.12.23（含 Python 3.11–3.13），git；**没有 tmux 和 Homebrew**，不得依赖它们。
 
@@ -82,6 +86,7 @@ sebLand/
       codex.py
     gitops.py             # worktree、提交、diffstat
     verify.py             # 执行验收命令
+    answers.py            # answers.md 的追加与读取（M2）
     proc.py               # M1-C 提取的进程组终止 helper（只依赖标准库）
     runner.py             # 阶段循环
     background.py         # 后台启动、pid、stop
@@ -112,7 +117,7 @@ $SEBLAND_HOME/
     result.md       # implement 阶段产物
     verify.log      # 验收输出
     runner.log      # runner 进程的 stdout/stderr
-    runner.pid
+    runner.pid      # runner 持锁期间存在：{"pid": 进程号}
     .lock
     runs/<stage>-<n>/
       prompt.md     # 实际发给 CLI 的提示词
@@ -243,14 +248,15 @@ stateDiagram-v2
 | 当前 | 触发 | 结果 |
 | --- | --- | --- |
 | created | `run` | running / design |
+| running 且锁空闲（中断） | `run` | 保持 running / 当前阶段，从头重跑该阶段 |
 | running / design | 输出 `done` | gate=auto：running / implement；gate=always：waiting_user，`gate="design_review"` |
 | running / design 或 implement | 输出 `needs_input` | waiting_user，写入 `pending_questions` |
 | waiting_user | `answer` 答完全部问题 | running / 同一阶段，重新运行 |
 | waiting_user（`gate=design_review`） | `approve` | running / implement |
 | running / implement | 输出 `done` | 自动提交 → running / verify |
 | running / verify | 验收命令结束 | review，记录 `verify.exit_code` |
-| 任意 running | 失败或 stop | failed，记录 `error` |
-| failed 或 review | `retry --from S` | running / S；S 之后阶段的旧产物改名为 `*.prev.md` |
+| 任意 running | 失败、stop 或 Ctrl-C | failed，记录 `error`（stop 和 Ctrl-C 为 `kind = stopped`） |
+| failed 或 review | `retry --from S` | running / S；清空 `error`；S 及之后阶段的旧产物改名为 `*.prev.*`，重置 `verify` |
 | review | `accept` / `reject` | accepted / rejected |
 
 非法转移一律退出码 4，并提示当前状态允许哪些操作。
@@ -264,9 +270,10 @@ def run_task(task_id):
     task_dir = get_paths().task(task_id)
     with task_lock(task_dir) as lock:    # 拿不到锁 → 退出码 4「任务正在运行」
         st = load_state(task_dir)
-        if st.status != "created":      # run 只接受 created；恢复命令属于 M2
+        if st.status == "created":
+            st = transition(st, "running", stage="design")
+        elif st.status != "running":   # running 且拿到了锁 = 中断，从当前阶段继续（M2）
             raise ValueError("当前状态不允许 run")  # CLI 返回 4，不改变状态
-        st = transition(st, "running", stage="design")
         save_state(task_dir, st, lock)
         while st.status == "running":
             result = STAGES[st.stage].execute(st)   # 内部记录 runs/<stage>-<n>
@@ -342,7 +349,7 @@ git -C <worktree> diff --cached --quiet || git -C <worktree> commit -m "sebland:
 
 - 阶段输出 `needs_input` 后，`pending_questions` 记录这些问题，runner 退出。
 - `sebland answer ID` 交互式地逐题提问（有 `options` 就编号列出，回车取 `default`）。也支持非交互：`sebland answer ID Q1 "文本"`，方便手机上操作。
-- 回答按下面的格式追加到 `answers.md`；全部答完后清空 `pending_questions`，状态改为 running，并自动在后台运行（`--no-run` 可以跳过）。
+- 回答按下面的格式追加到 `answers.md`；每答一题就从 `pending_questions` 中移除并记录 `answered` 事件。全部答完后状态改为 running（同一阶段），并接着运行（`--no-run` 可以跳过）：M2 在当前终端前台运行，M3 起改为后台。
 
 ```markdown
 ### 261209-01 · design · Q1（2026-12-09 14:20）
@@ -350,17 +357,32 @@ git -C <worktree> diff --cached --quiet || git -C <worktree> commit -m "sebland:
 **答**：显示「暂无任务」。
 ```
 
+- 交互模式只在 stdin 是终端时可用：逐题显示问题；有 `options` 时编号列出，输入编号取对应选项，也可以直接输入文字；直接回车取 `default`，没有 `default` 时重新提问。stdin 不是终端且没有给出 `QID TEXT` 时，提示用法并退出 2。
+- `QID` 不在 `pending_questions` 中时退出 2，并列出待答的 QID。任务不在 `waiting_user`，或在等设计闸门（`gate = design_review`，没有问题）时退出 4。
+- 标题中的时间为本地时间，精确到分钟。
 - 同一阶段**重新完整运行**，提示词里附上 `answers.md`。不使用会话续接（`--resume`），以保证每次运行的输入完整、可复现。
 
 ### 7.6 重试
 
-`retry --from S`：要求状态为 failed 或 review。S 之后各阶段的产物改名为 `*.prev.md`，不删除。runs 编号继续递增。从 implement 重试时复用已有的 worktree，不回滚上一次的代码改动；需要回滚的话，由我在 worktree 里手动操作，或加 `--reset`（执行 `git reset --hard <base_sha>`，并且要求先确认）。
+`retry --from S`：要求状态为 failed 或 review（中断的任务用 `run` 继续）。
+
+- **前提**：`--from implement` 要求 `design.md` 存在；`--from verify` 要求 worktree 目录存在。不满足时退出 4。
+- **旧产物**：S 及之后各阶段的产物改名，不删除，已有的 `*.prev.*` 直接覆盖（完整历史在 `runs/` 中）：从 design 重试改 `design.md`、`result.md`、`verify.log`；从 implement 改 `result.md`、`verify.log`；从 verify 改 `verify.log`。改名规则：`design.md` → `design.prev.md`，`verify.log` → `verify.prev.log`。
+- **状态**：清空 `error`、`pending_questions`、`gate`，`verify` 重置为两个 null；记录 `retried` 事件（`{"from": S}`）。runs 编号继续递增。`answers.md` 保留。
+- **worktree**：从 implement 或 verify 重试时复用已有的 worktree，不回滚上一次的代码改动。
+- **`--reset`**：只能和 `--from design` 或 `--from implement` 一起用，且 worktree 存在。先显示将要执行的操作，要求输入 `y` 确认，然后执行 `git reset --hard <base_sha>` 和 `git clean -fd`（不带 `-x`，被忽略的文件保留），记录在 `retried` 事件里。stdin 不是终端时直接拒绝，退出码 2。
 
 ### 7.7 超时与取消
 
 - 子进程用 `subprocess.Popen(..., start_new_session=True)` 启动。超时或 stop 时先对进程组发 `SIGTERM`，10 秒后仍未退出再发 `SIGKILL`。
 - 子进程在独立会话里，收不到终端的 Ctrl-C。所以等待子进程期间如果被任何异常打断（包括 `KeyboardInterrupt` 和 M2 stop 使用的停止异常），都要先按上一条终止整个进程组，再把原异常重新抛出（`try/except BaseException: 清理; raise`）。
 - 默认超时：claude 1800 秒，codex 3600 秒，verify 600 秒，都可在配置中修改。
+- **stop**（M2）：
+  1. runner 拿到锁后写 `runner.pid`（`{"pid": 进程号}`），退出时在 `finally` 中删除；被 SIGKILL 时留下的旧文件无害，因为只有在锁被占用时才会用到它。
+  2. runner 运行期间为 SIGTERM 安装处理函数（退出时恢复原处理函数）：正在执行阶段时抛出 `StopRequested`（继承 `BaseException`），由第 7.8 节的 `run_cli()`/`run_verify()` 清理子进程组；不在阶段中时只记下请求，runner 在开始下一个阶段前检查到后直接停下。
+  3. runner 把 `StopRequested` 和 `KeyboardInterrupt` 同样处理：`failed`，`error.kind = "stopped"`，记录 `stopped` 和 `failed` 事件，不提交、不验收。前台进程的退出码：Ctrl-C 为 130，stop 为 143。
+  4. `stop ID`：先试着拿锁。拿到了说明没有 runner 在运行，释放后退出 4（状态为 running 时提示「任务已中断，可用 run 继续」）。拿不到就读 `runner.pid`，发 SIGTERM，每 0.2 秒检查一次锁，最多等 15 秒；锁释放后输出最终状态，退出 0。超时则对 runner 发 SIGKILL，提示「runner 未响应，已强制结束，子进程可能残留」，退出 1；此时任务显示为中断，残留进程在 M3 处理。
+- **验收命令的残留进程**（M2）：`run_verify()` 在 `sh` 正常结束后，对它的进程组补发一次 SIGTERM（`ProcessLookupError` 视为已结束），清理验收命令用 `&` 留下的进程。
 
 ### 7.8 模块接口
 
@@ -560,10 +582,49 @@ helper 使用 `pgid=process.pid`（调用方以 start_new_session 启动），�
 
 **M1 前台行为（用户已确认）**：`run ID` 未带 `--fg` 时输出「后台运行将在 M3 提供，请加 --fg」，退出码 2，不改状态、不启动进程；M3 再提供默认后台。设计闸门和自动提交的默认策略仍按第 2、15 节保留待确认，测试显式设置，不将本条确认扩展为默认策略确认。
 
+#### M2 新增接口
+
+M2 只新增下面这些函数，不修改上文 A、B、C 已有的签名和行为。
+
+```python
+# answers.py
+from datetime import datetime
+from pathlib import Path
+from sebland.lock import TaskLock
+
+def append_answer(
+    task_dir: Path, *, task_id: str, stage: str, question: dict,
+    answer: str, lock: TaskLock, now: datetime | None = None
+) -> None: ...          # 按第 7.5 节格式追加一段；写之前 lock.require(task_dir)
+
+def read_answers(task_dir: Path) -> str: ...   # answers.md 全文；文件不存在时返回 ""
+
+# gitops.py
+def reset_worktree(*, worktree: Path, base_sha: str) -> None: ...
+    # git reset --hard <base_sha> 和 git clean -fd；只允许任务专属 worktree（与 commit_changes 同样的检查），失败抛 GitError
+
+def remove_worktree(*, repo: Path, path: Path, force: bool = False) -> None: ...
+    # git worktree remove [--force] -- <path>；保留分支；失败抛 GitError
+
+# runner.py
+class StopRequested(BaseException): ...
+
+def run_task(task_id: str, paths: Paths, config: Config) -> State: ...
+    # 拿锁；接受 created（→ running/design）和中断的 running（补齐旧 runs 条目）；其他状态 ValueError → 退出 4
+
+def continue_task(
+    task_dir: Path, lock: TaskLock, state: State, *, paths: Paths, config: Config
+) -> State: ...
+    # 调用方已持锁并已把 state 存为 running；写 runner.pid、安装 SIGTERM 处理，跑到停下为止，返回最终状态
+```
+
+- `run_task()` 内部在完成状态准备后调用 `continue_task()`；answer、approve、retry 在同一把锁下改完状态、`save_state()` 之后，也调用 `continue_task()`。
+- 退出码由 CLI 根据返回的状态决定：failed 且 `kind = stopped` 时，按停止原因返回 130（Ctrl-C）或 143（stop）；其他 failed 返回 1；其余返回 0。runner 需要让 CLI 能区分这两种停止，方式由实现决定（例如在返回前记录停止原因），不写进 state.json。
+
 ## 8. 并发、锁与后台运行
 
 - **锁**：`tasks/<ID>/.lock`，用 `fcntl.flock(LOCK_EX | LOCK_NB)`。runner 在整个运行期间持锁；`answer`、`approve`、`retry`、`accept`、`reject`、`clean` 修改状态前也要拿锁，拿不到就返回退出码 4「任务正在运行」。进程崩溃时 flock 会随之自动释放，不会留下死锁。
-- **崩溃恢复**：如果读到 `status = running` 但锁是空闲的，说明 runner 已经意外退出。`show` 和 `ls` 显示为「中断」，`retry` 可以从当前阶段继续。
+- **崩溃恢复**：如果读到 `status = running` 但锁是空闲的，说明 runner 已经意外退出。`show` 和 `ls` 显示为「中断」（M3），`run` 可以从当前阶段继续（M2）。继续前，把 `runs` 中 `ended_at` 为 null 的旧条目补上结束时间，`outcome` 记为 `interrupted`。
 - **后台启动**（M3）：`sebland run ID` 默认在后台运行：
 
 ```python
@@ -584,18 +645,20 @@ subprocess.Popen(
 | `new` | `--repo PATH` `[--title T] [--accept CMD] [--base B] [--no-edit]` | 分配编号、生成 task.md 和 state.json；若设置了 `$EDITOR` 且在终端中，就打开编辑器；输出编号 |
 | `ls` | `[--all]` | 默认隐藏 accepted 和 rejected。按更新时间倒序，每行：编号、状态、阶段、问题数、更新时间、标题 |
 | `show` | `ID` | 标题、仓库、分支、状态和阶段、错误、待答问题、验收结果、产物路径、最近三次运行 |
-| `run` | `ID [--fg]` | 校验 task.md → 启动 runner；M1 必须显式带 `--fg`，否则提示后台将在 M3 提供并退出 2；M3 才默认后台 |
+| `run` | `ID [--fg]` | 校验 task.md → 启动 runner。接受 created，以及中断的 running（从当前阶段继续）。M1、M2 必须显式带 `--fg`，否则提示后台将在 M3 提供并退出 2；M3 才默认后台 |
 | `logs` | `ID [-f]` | 输出当前运行的 stdout；`-f` 持续跟随 |
-| `answer` | `ID [QID TEXT] [--no-run]` | 见 7.5 |
-| `approve` | `ID [--no-run]` | 仅用于设计闸门 |
-| `retry` | `ID --from STAGE [--reset] [--no-run]` | 见 7.6 |
-| `stop` | `ID` | 终止 runner 的进程组 → failed（`kind = stopped`） |
-| `accept` / `reject` | `ID` | 只标记状态，不合并；输出合并命令提示 |
-| `clean` | `ID` | 仅限 accepted 或 rejected：`git worktree remove`，保留分支 |
+| `answer` | `ID [QID TEXT] [--no-run]` | 见 7.5；答完后接着运行（M2 前台） |
+| `approve` | `ID [--no-run]` | 仅用于设计闸门：waiting_user 且 `gate = design_review` → running / implement，记录 `approved`，接着运行 |
+| `retry` | `ID --from STAGE [--reset] [--no-run]` | 见 7.6；接着运行 |
+| `stop` | `ID` | 见 7.7：请 runner 停下 → failed（`kind = stopped`） |
+| `accept` / `reject` | `ID` | 仅限 review：只标记状态并记录事件，不合并。accept 输出 `git -C <repo> merge sebland/<ID>`；两者都提示可以用 `clean` 删除 worktree |
+| `clean` | `ID [--force]` | 仅限 accepted 或 rejected：`git worktree remove`（`--force` 时加 `--force`，用于有未提交改动的 worktree），保留分支；`worktree` 置为 null，记录 `cleaned`。之后 `show` 显示「worktree 已清理」，不再查询差异 |
+
+**接着运行**：answer、approve、retry 改完状态后，不加 `--no-run` 时在同一进程中继续持有锁，进入 runner（M2 前台，退出码同 `run --fg`；M3 起改为后台）。加 `--no-run` 时只改状态，任务保持 running 且没有 runner，之后用 `run` 继续。
 
 **输出约定**：默认输出中文、单列、宽度不超过 60 个字符（方便手机查看）；`--json` 输出机器可读的 JSON（`ls` 和 `show` 必须支持）。
 
-**退出码**：0 成功；1 未预期的错误；2 用法错误；3 任务不存在或前缀有歧义；4 当前状态不允许该操作，或校验失败。
+**退出码**：0 成功；1 未预期的错误，或前台运行的任务进入 failed；2 用法错误；3 任务不存在或前缀有歧义；4 当前状态不允许该操作，或校验失败；130 前台运行被 Ctrl-C 停止；143 前台运行被 stop 停止。
 
 `ls` 示例：
 
@@ -692,7 +755,7 @@ auto_commit = true
 | --- | --- | --- |
 | **M0 骨架** | pyproject、paths、config、ids、taskfile、state、events、lock、cli 中的 `new`/`ls`/`show`；conftest 与假 CLI | `uv run pytest` 通过；同一天连续 `new` 编号递增，并发 `new` 编号不重复；task.md 缺字段时 `show` 给出提示；state 原子写入；`uv tool install -e .` 后可直接运行 `sebland` |
 | **M1 跑通一次** | schema、prompts、adapters（claude/codex）、gitops、verify、runner（前台）、`run --fg` | 假 CLI 下，done 场景能从 created 走到 review，任务分支上有提交、verify.log 中有退出码；〔实测〕项全部完成并记录；用一个真实的小仓库跑通一次 |
-| **M2 人工介入与恢复** | answer、approve、retry、stop（前台）、设计闸门、失败分类 | ask_once → answer → review；fail、timeout、bad_json 都进入 failed 且 `error.kind` 正确；`retry --from implement` 不重跑 design（通过假 CLI 日志断言） |
+| **M2 人工介入与恢复** | answer、approve、retry、stop（前台）、accept、reject、clean、中断后用 `run` 继续、设计闸门、失败分类 | ask_once → answer → review；fail、timeout、bad_json 都进入 failed 且 `error.kind` 正确；`retry --from implement` 不重跑 design（通过假 CLI 日志断言） |
 | **M3 后台与并行** | background、`run` 默认后台、`logs -f`、stop 终止进程组、「中断」识别 | 两个任务的运行时间重叠，各自有独立的 worktree 和产物；对 A 执行 stop 不影响 B；kill -9 掉 runner 后 `ls` 显示中断，retry 能恢复 |
 | **M4 手机接续** | 文档和脚本为主：开启远程登录、防睡眠设置、外网访问方案、`ls` 窄屏核对 | 我在手机上实际完成一次：查看状态 → 回答问题 → 断开 → 重连后看到最新结果 |
 
