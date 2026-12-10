@@ -1,0 +1,7 @@
+[
+  {"type":"text.done","data":{"item":"intro","text":"我先读取示例入口。"}},
+  {"type":"tool.start","delay_after_ms":8000,"data":{"item":"read","name":"commandExecution","input":{"command":"cat src/index.ts"}}},
+  {"type":"tool.end","data":{"item":"read","ok":true,"output":"已读取示例入口。"}},
+  {"type":"message.agent","data":{"text":"我已读取示例入口。","truncated":false}},
+  {"type":"run.status","data":{"status":"done","changed_files":[],"denials":[],"duration_s":0}}
+]

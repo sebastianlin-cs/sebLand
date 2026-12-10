@@ -153,3 +153,7 @@ sebland clean ID
 `stop` 请求正在运行的 runner 停下。状态仍是 `running` 且任务锁空闲时，`ls` 和 `show` 显示「中断」，JSON 输出中的 `interrupted` 为 `true`。用 `sebland run ID` 从当前阶段重新开始。重试会保留 `*.prev.*` 产物。`retry --reset` 需要在终端输入 `y`，会恢复任务 worktree 到初始提交并删除未忽略的未跟踪文件。
 
 验收后可接受或驳回结果，再清理 worktree。`accept` 会给出可复制的 Git 合并命令，目标分支由你合并。`clean` 保留任务分支，worktree 有未提交改动时需显式加 `--force`。
+
+## 桌面客户端
+
+安装、开发与打包命令见 [桌面客户端 README](desktop/README.md)。

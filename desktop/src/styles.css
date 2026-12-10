@@ -140,7 +140,7 @@ pre { overflow: auto; background: #eeefe8; border-radius: 7px; padding: .7rem .8
 .conversation-empty p + p { margin-top: .28rem; }
 .conversation-empty code, .composer-meta code { color: var(--accent); }
 .user-message { max-width: min(34rem, 86%); justify-self: end; min-width: 0; }
-.user-message small { display: block; text-align: right; color: var(--muted); margin: 0 .26rem .28rem; }
+.user-message small { display: block; overflow-wrap: anywhere; text-align: right; color: var(--muted); margin: 0 .26rem .28rem; }
 .user-message p { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem .85rem; border-radius: 12px; background: #e8ede3; }
 .run { min-width: 0; display: grid; gap: .58rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
 .run-header { display: flex; align-items: center; gap: .65rem; min-width: 0; }
@@ -154,7 +154,7 @@ pre { overflow: auto; background: #eeefe8; border-radius: 7px; padding: .7rem .8
 .state { color: var(--muted); font-size: .86rem; white-space: nowrap; }
 .state > i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 .35rem .13rem 0; }
 .state-done, .state-running, .state-accepted { color: var(--accent); }
-.state-waiting_user, .state-review, .state-queued, .state-stopped { color: var(--warning); }
+.state-waiting_user, .state-review, .state-queued, .state-stopped, .state-interrupted { color: var(--warning); }
 .state-failed, .state-rejected { color: var(--red); }
 .markdown { min-width: 0; overflow-wrap: anywhere; }
 .markdown > * + * { margin-top: .65rem; }
@@ -183,11 +183,15 @@ summary { cursor: pointer; padding: .15rem 0; overflow-wrap: anywhere; }
 .notice { padding: .4rem 0; color: var(--muted); font-size: .88rem; }
 .notice.warning { color: var(--warning); }
 .composer { width: min(100%, 53rem); margin: 0 auto; padding: .8rem clamp(1.1rem, 3vw, 2.35rem) 1.25rem; }
-.composer-meta { color: var(--muted); font-size: .86rem; padding: 0 .2rem .36rem; min-height: 1.9rem; }
+.composer-meta { overflow-wrap: anywhere; color: var(--muted); font-size: .86rem; padding: 0 .2rem .36rem; min-height: 1.9rem; }
 .composer-meta select { font-size: .85rem; padding: .13rem .38rem; margin-left: .38rem; max-width: 76%; }
 .compose-editor { position: relative; border: 1px solid #cdd5c9; border-radius: 12px; background: var(--sheet); }
 .compose-editor:focus-within { border-color: #7eaa93; }
-.compose-editor textarea { display: block; width: 100%; max-height: 32vh; border: 0; background: transparent; padding: .7rem .82rem .1rem; resize: vertical; }
+.compose-input { position: relative; }
+.compose-input textarea, .compose-backdrop { padding: .7rem .82rem .1rem; white-space: pre-wrap; overflow-wrap: break-word; }
+.compose-input textarea { position: relative; display: block; width: 100%; max-height: 32vh; border: 0; background: transparent; resize: vertical; }
+.compose-backdrop { position: absolute; inset: 0; overflow: hidden; color: transparent; pointer-events: none; }
+.compose-backdrop mark { color: inherit; background: var(--accent-soft); border-radius: 3px; }
 .compose-editor textarea:focus-visible { outline: none; }
 .composer-actions { padding: .32rem .55rem .5rem .82rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .composer-actions > span { color: var(--muted); font-size: .82rem; }
@@ -197,9 +201,9 @@ summary { cursor: pointer; padding: .15rem 0; overflow-wrap: anywhere; }
   position: absolute; left: -.05rem; right: -.05rem; z-index: 4; bottom: calc(100% + .24rem);
   background: var(--sheet); border: 1px solid #c9d4c8; border-radius: 10px; padding: .3rem; max-height: 37vh; overflow: auto;
 }
-.suggestions > div { cursor: pointer; padding: .46rem .62rem; border-radius: 6px; }
+.suggestions > div { overflow-wrap: anywhere; cursor: pointer; padding: .46rem .62rem; border-radius: 6px; }
 .suggestions > div[aria-selected="true"] { background: var(--accent-soft); }
-.suggestions span { margin-left: .55rem; }
+.suggestions span { margin-left: .3rem; }
 .suggestions small { display: block; color: var(--muted); }
 .task-card { display: grid; gap: .6rem; padding: .85rem 1rem; border: 1px solid #d4dbd0; border-radius: 12px; background: var(--sheet); }
 .task-card header { display: flex; justify-content: space-between; align-items: start; gap: 1rem; overflow-wrap: anywhere; }

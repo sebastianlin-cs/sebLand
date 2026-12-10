@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm'
 import { api, displayError } from './lib/api'
 import { activeRun, runLabels } from './lib/contracts'
 import type { Agent, Usage } from './lib/contracts'
-import { runText } from './lib/timeline'
+import { runText, toolStatus } from './lib/timeline'
 import type { RunBlock } from './lib/timeline'
 import { ErrorLine } from './Dialogs'
 
@@ -102,8 +102,7 @@ export function RunCard({ run, agent }: { run: RunBlock; agent?: Agent }) {
         {[...run.tools.values()].map((tool) => (
           <details className="event-item" key={tool.item}>
             <summary><code>{tool.start?.name ?? tool.denial?.name ?? tool.item}</code>
-              {tool.denial ? <span className="warning">被拒绝</span>
-                : tool.end ? <span className="muted">{tool.end.ok ? '完成' : '失败'}</span> : <span className="muted">运行中</span>}
+              <span className={tool.denial ? 'warning' : 'muted'}>{toolStatus(tool, run.status)}</span>
             </summary>
             <Raw data={tool.start?.input ?? tool.denial?.input} />
             <Raw data={tool.end?.output} />

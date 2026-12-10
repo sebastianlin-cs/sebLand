@@ -8,7 +8,7 @@ import type {
   Agent, AgentConfig, Diff, Event, EventData, EventType, Project, Run, Thread, ThreadMode, ThreadStatus,
 } from '../src/lib/contracts.ts'
 import { activeRun } from '../src/lib/contracts.ts'
-import { AGENT_NAME, isTaskMessage, mentions } from '../src/lib/mentions.ts'
+import { AGENT_NAME, isTaskMessage } from '../src/lib/mentions.ts'
 import { body, fail, hash, hex, json, list, pace, sendError, string, timestamp, valueOf } from './common.ts'
 import { mockTasks } from './tasks.ts'
 
@@ -39,9 +39,12 @@ const changes = new Map<string, Set<string>>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 const globalStreams = new Set<ServerResponse>()
 const threadStreams = new Map<string, Set<ServerResponse>>()
-const script = Object.fromEntries(['claude', 'codex'].map((runtime) => [
-  runtime, JSON.parse(readFileSync(new URL(`./scripts/${runtime}.json`, import.meta.url), 'utf8')) as Event[],
-]))
+type ScriptEvent = Event & { delay_after_ms?: number }
+const script = Object.fromEntries(['claude', 'codex'].map((runtime) => {
+  const name = runtime === 'codex' && process.env.SEBLAND_MOCK_SCENARIO === 'stop-during-tool'
+    ? 'codex-stop-during-tool' : runtime
+  return [runtime, JSON.parse(readFileSync(new URL(`./scripts/${name}.json`, import.meta.url), 'utf8')) as ScriptEvent[]]
+}))
 const sampleFiles: Diff['files'] = [
   { path: 'src/index.ts', status: 'M', additions: 1, deletions: 1 },
   { path: 'notes.md', status: '??', additions: 0, deletions: 0 },
@@ -185,7 +188,7 @@ function startRun(run: Run, agent: Agent, thread: Thread) {
     } else {
       emit(thread, event.type, event.data, run)
     }
-    timers.set(run.id, setTimeout(step, eventMs))
+    timers.set(run.id, setTimeout(step, event.delay_after_ms ?? eventMs))
   }
   timers.set(run.id, setTimeout(step, eventMs))
 }
@@ -338,9 +341,8 @@ route('POST', '/api/threads/:thread/messages', async ({ req, res, ids: [id] }) =
     json(res, 202, { cursor, task })
     return
   }
-  const explicit = mentions(text)
-  const targets = explicit.length ? explicit : data.to === undefined ? [] : [...new Set(list(data.to, 'to'))]
-  if (!targets.length) fail(422, '请用 @ 指定 agent。')
+  const targets = data.to === undefined ? [] : [...new Set(list(data.to, 'to'))]
+  if (!targets.length) fail(422, '请用 @ 选择 agent。')
   const recipients = targets.map((name) => agents.get(name) ??
     fail(422, `找不到 @${name}。可用 agent：${[...agents.keys()].map((key) => '@' + key).join('、') || '无'}。`))
   if (!thread.workdir) {
@@ -431,7 +433,7 @@ route('DELETE', '/api/agents/:agent', ({ res, ids: [name] }) => {
 })
 route('GET', '/api/tasks/:task', ({ res, ids: [id] }) => json(res, 200, tasks.get(id)))
 route('POST', '/api/tasks/:task/:action', async ({ req, res, ids: [id, action] }) => {
-  if (!['answer', 'approve', 'retry', 'stop', 'accept', 'reject', 'clean'].includes(action)) fail(404, '找不到任务操作。')
+  if (!['run', 'answer', 'approve', 'retry', 'stop', 'accept', 'reject', 'clean'].includes(action)) fail(404, '找不到任务操作。')
   json(res, 200, tasks.act(id, action, await body(req)))
 })
 route('GET', '/api/stream', ({ res }) => {
@@ -446,6 +448,9 @@ function endStreams() {
     for (const response of streams) response.end()
   }
 }
+route('POST', '/__mock/tasks/:task/interrupt', ({ res, ids: [id] }) => {
+  json(res, 200, tasks.interrupt(id))
+})
 route('POST', '/__mock/disconnect', ({ res }) => {
   endStreams()
   json(res, 204)

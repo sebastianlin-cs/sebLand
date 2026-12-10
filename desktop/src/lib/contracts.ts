@@ -103,7 +103,7 @@ export type Event = { [T in EventType]: {
 
 export type TaskStage = 'design' | 'implement' | 'verify'
 export type TaskStatus = 'created' | 'running' | 'waiting_user' | 'failed' | 'review' | 'accepted' | 'rejected'
-export interface TaskSummary { id: string; title: string; status: TaskStatus; stage: TaskStage; updated_at: string }
+export interface TaskSummary { id: string; title: string; status: TaskStatus; stage: TaskStage; interrupted: boolean; updated_at: string }
 export interface Question { id: string; question: string; options?: string[]; default?: string | null }
 export interface TaskState extends TaskSummary {
   repo: string
@@ -126,7 +126,7 @@ export interface TaskDetail extends TaskState {
   diffstat?: string
   diffstat_error?: string
 }
-export type TaskAction = 'answer' | 'approve' | 'retry' | 'stop' | 'accept' | 'reject' | 'clean'
+export type TaskAction = 'run' | 'answer' | 'approve' | 'retry' | 'stop' | 'accept' | 'reject' | 'clean'
 
 export interface Diff {
   workdir: string | null
@@ -156,7 +156,7 @@ export function activeRun(status: RunStatus): boolean {
 
 export function taskActions(task: TaskDetail): TaskAction[] {
   switch (task.status) {
-    case 'running': return ['stop']
+    case 'running': return task.interrupted ? ['run'] : ['stop']
     case 'waiting_user':
       if (task.gate === 'design_review') return ['approve']
       return task.pending_questions.length ? ['answer'] : []

@@ -1,38 +1,88 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { api, displayError } from './lib/api'
 import type { Agent, SendResult } from './lib/contracts'
-import { isTaskMessage, mentionAt, mentions } from './lib/mentions'
+import { backspaceMention, editDraft, isTaskMessage, messagePayload, selectMention, textareaEdit, updateMentionQuery } from './lib/mentions'
+import type { Draft } from './lib/mentions'
 import { ErrorLine } from './Dialogs'
 
-export function Composer({ thread, agents, lastAgent }: { thread: string; agents: Agent[]; lastAgent?: string }) {
-  const [text, setText] = useState('')
+const emptyDraft: Draft = { text: '', mentions: [] }
+
+export function Composer({ thread, agents, lastAgent, models }: {
+  thread: string; agents: Agent[]; lastAgent?: string; models: ReadonlyMap<string, string>
+}) {
+  const [draft, setDraft] = useState(emptyDraft)
   const [recipient, setRecipient] = useState('')
-  const [caret, setCaret] = useState(0)
   const [highlight, setHighlight] = useState(0)
-  const [suggest, setSuggest] = useState(true)
+  const [query, setQuery] = useState<{ start: number; end: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
-  const task = isTaskMessage(text)
-  const targets = task ? [] : mentions(text)
+  const backdrop = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const selection = useRef<{ start: number; end: number } | undefined>(undefined)
+  const nextCaret = useRef<number | null>(null)
+  const task = isTaskMessage(draft.text)
   const currentRecipient = [recipient, lastAgent].find((name) => agents.some((agent) => agent.name === name)) ?? ''
-  const active = suggest && !task && mentionAt(text, caret)
-  const suggestions = active ? agents.filter((agent) => agent.name.startsWith(active.query)) : []
-  const selected = Math.min(highlight, suggestions.length - 1)
-  const canSend = !!text.trim() && !busy && (task || !!targets.length || !!currentRecipient)
+  const marks = task ? [] : draft.mentions
+  const payload = messagePayload(draft, currentRecipient)
+  const filter = query && !task ? draft.text.slice(query.start + 1, query.end).toLowerCase() : null
+  const suggestions = filter === null ? [] : agents.filter(({ name, title }) =>
+    name.includes(filter) || title.toLowerCase().includes(filter))
+  const selected = suggestions[Math.min(highlight, suggestions.length - 1)]
+  const canSend = !!draft.text.trim() && !busy && (task || !!payload.to?.length)
+
   useEffect(() => { if (!busy) input.current?.focus({ preventScroll: true }) }, [busy])
+  useLayoutEffect(() => {
+    if (nextCaret.current !== null) {
+      input.current?.focus({ preventScroll: true })
+      input.current?.setSelectionRange(nextCaret.current, nextCaret.current)
+      nextCaret.current = null
+    }
+    syncBackdrop()
+  }, [draft])
+  useEffect(() => {
+    const field = input.current!
+    function beforeInput() {
+      selection.current = { start: field.selectionStart, end: field.selectionEnd }
+    }
+    field.addEventListener('beforeinput', beforeInput)
+    const resize = new ResizeObserver(syncBackdrop)
+    resize.observe(field)
+    return () => {
+      field.removeEventListener('beforeinput', beforeInput)
+      resize.disconnect()
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const option = list.current?.querySelector('[aria-selected="true"]')
+    option?.scrollIntoView({ block: 'nearest' })
+  }, [selected])
+
+  function syncBackdrop() {
+    const field = input.current
+    const mirror = backdrop.current
+    if (field && mirror) {
+      mirror.style.width = `${field.clientWidth}px`
+      mirror.scrollTop = field.scrollTop
+    }
+  }
+
+  function change(event: FormEvent<HTMLTextAreaElement>) {
+    const field = event.currentTarget
+    const edit = textareaEdit(draft.text, field.value, field.selectionEnd, selection.current)
+    selection.current = undefined
+    const next = editDraft(draft, edit)
+    setDraft(next)
+    setQuery(isTaskMessage(next.text) ? null : updateMentionQuery(query, edit, (event.nativeEvent as InputEvent).inputType ?? ''))
+    setHighlight(0)
+  }
 
   function complete(agent: Agent) {
-    if (!active) return
-    const before = text.slice(0, active.start) + '@' + agent.name + ' '
-    setText(before + text.slice(active.end).replace(/^ /, ''))
-    setCaret(before.length)
-    setSuggest(false)
-    requestAnimationFrame(() => {
-      input.current?.focus()
-      input.current?.setSelectionRange(before.length, before.length)
-    })
+    if (!query) return
+    nextCaret.current = query.start + agent.name.length + 1
+    setDraft(selectMention(draft, query, agent.name))
+    setQuery(null)
   }
 
   async function send(event?: FormEvent) {
@@ -41,13 +91,10 @@ export function Composer({ thread, agents, lastAgent }: { thread: string; agents
     setBusy(true)
     setError('')
     try {
-      await api<SendResult>(`/threads/${thread}/messages`, 'POST', {
-        text, ...(!task && !targets.length ? { to: [currentRecipient] } : {}),
-      })
-      setText('')
+      await api<SendResult>(`/threads/${thread}/messages`, 'POST', payload)
+      setDraft(emptyDraft)
       setRecipient('')
-      setCaret(0)
-      setSuggest(false)
+      setQuery(null)
     } catch (failure) {
       setError(displayError(failure))
     } finally {
@@ -57,19 +104,32 @@ export function Composer({ thread, agents, lastAgent }: { thread: string; agents
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
-    if (suggestions.length) {
+    const { selectionStart, selectionEnd } = event.currentTarget
+    if (!task && event.key === 'Backspace' && selectionStart === selectionEnd && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      const next = backspaceMention(draft, selectionStart)
+      if (next) {
+        event.preventDefault()
+        nextCaret.current = selectionStart - (draft.text.length - next.text.length)
+        setDraft(next)
+        setQuery(null)
+        return
+      }
+    }
+    if (event.key === 'Escape' && query) {
+      event.preventDefault()
+      setQuery(null)
+      return
+    }
+    if (selected) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault()
-        setHighlight((selected + (event.key === 'ArrowDown' ? 1 : -1) + suggestions.length) % suggestions.length)
+        const index = suggestions.indexOf(selected) + (event.key === 'ArrowDown' ? 1 : -1)
+        setHighlight((index + suggestions.length) % suggestions.length)
         return
       }
-      if (event.key === 'Escape') {
-        setSuggest(false)
-        return
-      }
-      if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey)) {
+      if (!event.shiftKey && !event.metaKey && !event.ctrlKey && (event.key === 'Tab' || event.key === 'Enter')) {
         event.preventDefault()
-        complete(suggestions[selected])
+        complete(selected)
         return
       }
     }
@@ -83,33 +143,40 @@ export function Composer({ thread, agents, lastAgent }: { thread: string; agents
     <form className="composer" onSubmit={(event) => void send(event)}>
       <div className="composer-meta">
         {task ? <span><code>/task 标题</code> 写在首行，其余各行填写目标</span>
-          : targets.length ? <span>收件人　{targets.map((name) => '@' + name).join('、')}</span>
+          : draft.mentions.length ? <span>收件人　{payload.to?.map((name) => '@' + name).join('、')}</span>
             : currentRecipient ? <label>收件人 <select value={currentRecipient} onChange={(event) => setRecipient(event.target.value)}>
                 {agents.map(({ name, title }) => <option key={name} value={name}>@{name} · {title}</option>)}
               </select></label>
-              : <span>输入 @ 指定 agent</span>}
+              : <span>输入 @ 选择 agent</span>}
       </div>
       <div className="compose-editor">
-        <textarea ref={input} value={text} rows={3} aria-label="消息"
-          aria-autocomplete="list" aria-controls={suggestions.length ? 'agent-suggestions' : undefined}
-          aria-activedescendant={suggestions.length ? `suggestion-${suggestions[selected].name}` : undefined}
-          placeholder="写消息，或用 /task 发起任务"
-          disabled={busy} onKeyDown={keyDown}
-          onBlur={() => setSuggest(false)}
-          onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-          onChange={(event) => {
-            setText(event.target.value)
-            setCaret(event.target.selectionStart)
-            setSuggest(true)
-            setHighlight(0)
-          }} />
-        {suggestions.length > 0 && <div className="suggestions" id="agent-suggestions" role="listbox" aria-label="Agent 建议">
-          {suggestions.map((agent, index) => <div role="option" tabIndex={-1} aria-selected={index === selected}
+        <div className="compose-input">
+          <div className="compose-backdrop" ref={backdrop} aria-hidden="true">
+            {marks.map(({ start, end }, index) => <Fragment key={start}>
+              {draft.text.slice(marks[index - 1]?.end ?? 0, start)}
+              <mark>{draft.text.slice(start, end)}</mark>
+            </Fragment>)}
+            {draft.text.slice(marks.at(-1)?.end ?? 0)}{'\n'}
+          </div>
+          <textarea ref={input} value={draft.text} rows={3} aria-label="消息"
+            aria-autocomplete="list" aria-controls={selected ? 'agent-suggestions' : undefined}
+            aria-activedescendant={selected ? `suggestion-${selected.name}` : undefined}
+            placeholder="写消息，或用 /task 发起任务"
+            disabled={busy} onKeyDown={keyDown} onInput={change} onScroll={syncBackdrop}
+            onBlur={() => setQuery(null)}
+            onSelect={({ currentTarget: { selectionStart, selectionEnd } }) => {
+              if (query && (selectionStart !== selectionEnd || selectionEnd <= query.start || selectionEnd > query.end)) {
+                setQuery(null)
+              }
+            }} />
+        </div>
+        {selected && <div className="suggestions" ref={list} id="agent-suggestions" role="listbox" aria-label="选择 agent">
+          {suggestions.map((agent, index) => <div role="option" aria-selected={agent === selected}
             id={`suggestion-${agent.name}`} key={agent.name}
             onMouseDown={(event) => event.preventDefault()} onMouseMove={() => setHighlight(index)}
             onClick={() => complete(agent)}>
-            <strong>@{agent.name}</strong><span>{agent.title}</span>
-            {agent.instructions && <small>{agent.instructions.split(/\r?\n/, 1)[0]}</small>}
+            <strong>@{agent.name}</strong>{' '}<span>{agent.title}</span>
+            <small>{agent.runtime === 'claude' ? 'Claude Code' : 'Codex'} · {agent.model || models.get(agent.name) || '默认模型'}</small>
           </div>)}
         </div>}
         <div className="composer-actions"><span>{task ? '⌘ Enter 发送' : 'Shift + Enter 换行'}</span>

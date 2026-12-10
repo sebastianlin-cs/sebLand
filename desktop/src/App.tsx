@@ -57,25 +57,28 @@ function Workbench({ project, thread, agents, update, globallyDisconnected, togg
             {!feed.loading && !transcript.entries.length && (feed.error
               ? <button onClick={feed.retry}>重新读取对话</button>
               : <div className="conversation-empty"><h2>开始对话</h2>
-                  <p>输入 <code>@codex</code> 实现改动，或输入 <code>@claude</code> 讨论方案。</p>
+                  <p>输入 <code>@</code>，选择 Codex 实现改动，或选择 Claude 讨论方案。</p>
                   <p>用 <code>/task</code> 发起需要独立验收的任务。</p>
                 </div>)}
             {transcript.entries.map((entry) => {
               switch (entry.kind) {
                 case 'user':
-                  return <div className="user-message" key={entry.key}><small>你</small><p>{entry.text}</p></div>
+                  return <div className="user-message" key={entry.key}>
+                    <small>你{!!entry.targets?.length && ` · 发给 ${entry.targets.map((name) => `@${name}`).join('、')}`}</small>
+                    <p>{entry.text}</p>
+                  </div>
                 case 'run':
                   return <RunCard key={entry.key} run={entry} agent={agents.find((agent) => agent.name === entry.agent)} />
                 case 'notice':
                   return <p className={entry.level === 'warn' ? 'notice warning' : 'notice'} key={entry.key}>{entry.text}</p>
                 case 'task':
                   return <TaskCard key={entry.key} id={entry.id} title={entry.title} task={feed.tasks[entry.id]}
-                    load={() => feed.loadTask(entry.id)} loadError={feed.taskErrors[entry.id]} />
+                    load={() => feed.loadTask(entry.id)} update={feed.acceptTask} loadError={feed.taskErrors[entry.id]} />
               }
             })}
           </div>
         </div>
-        <Composer thread={thread.id} agents={agents} lastAgent={transcript.lastAgent} />
+        <Composer thread={thread.id} agents={agents} lastAgent={transcript.lastAgent} models={transcript.models} />
       </main>
       {inspector && <Inspector thread={thread} runs={transcript.runs} close={() => setInspector(false)} />}
       {settings && <ThreadSettings thread={thread} agents={agents} saved={update} close={() => setSettings(false)} />}
