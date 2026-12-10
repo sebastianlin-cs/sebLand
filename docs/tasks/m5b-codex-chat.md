@@ -1,6 +1,6 @@
 # M5b Codex 的对话运行（App Server）
 
-- **状态**：草稿（用户确认后改为待开始）
+- **状态**：待开始
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5b-codex-chat` · `/Users/xinjielin/.codex/worktrees/m5b-codex-chat/sebLand`
 - **依据**：`docs/client.md` v0.5，以第 5.2 节（App Server 的启动、续接、停止、结果）和第 9.4 节（Codex 的映射、用量）为准；另见第 5 节（agent 配置、`extra_args` 的校验）、第 6 节（对话与运行）、第 7 节（工作目录与并发）、第 9.6 节（数据目录）。M4b 卡的 D1–D10，样本 `docs/probes/m4b/codex-app-server-d4.jsonl`。`docs/architecture.md` 第 7.7 节（超时与取消）、第 7.8 节（环境变量白名单）、第 8 节（锁与后台运行）、第 14 节（安全边界）

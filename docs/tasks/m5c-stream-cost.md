@@ -1,6 +1,6 @@
 # M5c 推送流的开销
 
-- **状态**：草稿（用户确认后改为待开始）
+- **状态**：待开始
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m5c-stream-cost` · `/Users/xinjielin/.codex/worktrees/m5c-stream-cost/sebLand`
 - **依据**：`docs/client.md` v0.5 第 9.5 节（实时推送），以及第 9.3 节里 `Thread.status` 和会话关联任务的规则；M5a 卡里 Claude 审核的建议 1（`docs/tasks/m5a-serve.md`）
