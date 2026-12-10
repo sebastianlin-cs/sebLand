@@ -15,7 +15,7 @@
 
 sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成三个阶段：**design**（Claude Code 出方案）→ **implement**（Codex CLI 改代码）→ **verify**（sebland 自己执行验收命令）。阶段之间只通过任务目录里的文件交接，状态可以随时从终端查看。
 
-下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（草案）。
+下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（v0.3，接口已定稿）。
 
 **不做**：常驻服务、自动合并到主分支、多用户、Windows/Linux 支持、第三方 Python 依赖（测试用的 pytest 除外；中控选定模型后，其官方 SDK 可作为可选依赖）。图形界面原先不做，现在由桌面客户端提供（见 `docs/client.md`）；npm 依赖只放在 `desktop/` 目录下。
 
@@ -41,6 +41,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 桌面客户端 | Electron 桌面壳 + React/Vite 界面 + Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
 | 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；@ 多个 agent 时并行；改动不自动提交 | 用户已确认（2026-12-09） |
 | 中控 | 先留 provider 接口，具体模型由用户以后选定；选定前不启用，没有 @ 的消息发给上一个回复的 agent | 用户已确认（2026-12-09） |
+| agent 的个人设置 | 对话中的 agent 沿用本机 CLI 的个人设置（Claude 的设置、插件和 MCP；Codex 的 `config.toml`），agent 之间的差别只靠每次运行叠加的参数。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-09） |
+| Codex 的对话运行 | 对话中的 Codex agent 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-09） |
 | 中断后继续 | `run` 也接受「running 且锁空闲」（中断）的任务，从当前阶段继续 | 用户已确认（2026-12-09） |
 | stop | runner 写 `runner.pid`；stop 向 runner 发 SIGTERM，由持锁的 runner 自己清理并写 failed/stopped | 用户已确认（2026-12-09） |
 | 非终端的确认 | 需要输入 `y` 确认的操作（`retry --reset`）在非终端里直接拒绝，退出码 2 | 用户已确认（2026-12-09） |
@@ -762,7 +764,7 @@ auto_commit = true
 | **M1 跑通一次** | schema、prompts、adapters（claude/codex）、gitops、verify、runner（前台）、`run --fg` | 假 CLI 下，done 场景能从 created 走到 review，任务分支上有提交、verify.log 中有退出码；〔实测〕项全部完成并记录；用一个真实的小仓库跑通一次 |
 | **M2 人工介入与恢复** | answer、approve、retry、stop（前台）、accept、reject、clean、中断后用 `run` 继续、设计闸门、失败分类 | ask_once → answer → review；fail、timeout、bad_json 都进入 failed 且 `error.kind` 正确；`retry --from implement` 不重跑 design（通过假 CLI 日志断言） |
 | **M3 后台与并行** | background、`run` 默认后台、`logs -f`、stop 终止进程组、「中断」识别 | 两个任务的运行时间重叠，各自有独立的 worktree 和产物；对 A 执行 stop 不影响 B；kill -9 掉 runner 后 `ls` 显示中断，`run` 能继续 |
-| **M4–M7 桌面客户端与中控** | 见 `docs/client.md` 第 12 节：M4 实测与接口、M5 本地服务、M6 桌面客户端、M7 中控 | 见 `docs/client.md` 和各自的任务卡 |
+| **M4–M7 桌面客户端与中控** | 见 `docs/client.md` 第 12 节：M4 实测与接口、M4b Codex App Server 实测、M5 本地服务、M6 桌面客户端、M7 中控 | 见 `docs/client.md` 和各自的任务卡 |
 | （延后）手机接续 | 原 M4。到时大概率改为让手机打开本地服务的网页，而不是 SSH | 延后，到时重新设计 |
 
 **并行拆分**（M0 完成、接口固定之后）：M1 可以分给两个 agent，各用自己的 worktree：
