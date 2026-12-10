@@ -1,6 +1,6 @@
 # M4 客户端实测
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（独立开发会话）
 - **分支 / worktree**：`codex/m4-probe` · `/Users/xinjielin/.codex/worktrees/m4-probe/sebLand`
 - **依据**：`docs/client.md` 第 5、7、9、10 节中标〔实测〕的项；`docs/architecture.md` 第 7.8 节（环境变量白名单）、第 14 节（安全边界）
@@ -73,7 +73,7 @@
 - [x] A1–A7、B1–B6、C1–C3 在交接里都有结论：命令（去掉个人信息）、CLI 版本、结果、对 `docs/client.md` 的影响（照原设计 / 需要改哪里）。做不了的写明原因。
 - [x] `docs/probes/m4/` 里有 A1、B1 的样本，各自至少包含一次工具调用和最后的结果事件；`grep -rnE '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' docs/probes/m4/` 没有输出。
 - [x] `git diff --stat main...HEAD` 只涉及本卡和 `docs/probes/m4/`。
-- [ ] 交接里记录的两个全局配置文件，开始和结束时的 `shasum` 一致。最终复核发现 Codex 配置哈希变化，详见交接。
+- [x] 交接里记录的两个全局配置文件，开始和结束时的 `shasum` 一致。最终复核发现 Codex 配置哈希变化，详见交接；Claude 审核时再次复核，两个文件都已与开始时一致（见「待确认」中的审核结论）。
 - [x] 交接里记录了总花费。
 
 ## 待确认
@@ -83,6 +83,17 @@
 
 2. 第 5、7 节需要更新会话契约。Claude 默认保留系统提示词，但续接时需要重新传入本次插件。Claude 和 Codex 都能按 ID 跨目录续接，工具目录切换行为见 A3、B3。请定稿时确定切换工作模式是否仍统一开新会话，以及 Codex 技能首版是否采用显式读取文件。
 3. 第 9 节需要定稿 CLI 事件映射、权限拒绝、被停止运行的缺失终态、人为停止后的续接、累计费用字段和 SSE 断连处理，依据 A1、A6–A7、B1、B6 和 C3。第 10 节建议记下 C1 的本机启动及 Gatekeeper 评估差异，以及 C2 的 PATH 查找策略。
+
+### Claude 审核（2026-12-09，审核时 HEAD 为 `9d0326e`）
+
+审核通过，5 条验收逐条复核：
+
+- A1–A7、B1–B6、C1–C3 都写了命令、版本、结果和对 `docs/client.md` 的影响。两份样本逐行都是合法 JSON（32 行、7 行），都包含工具调用和最终结果；邮箱扫描没有输出，样本里的本机路径已换成 `/Users/example`。
+- `git diff --stat main...codex/m4-probe` 只涉及本卡和 `docs/probes/m4/`。
+- **全局配置**：审核时再次复核，`~/.claude/settings.json` 和 `~/.codex/config.toml` 的 `shasum` 都与开始时一致（`2c638ce…`、`f873ebe…`）。`config.toml` 中途那次变化发生在实测结束之后，22:12:28 又被写回原内容。来源仍未确认，但文件已与开始时完全一致，实测没有留下改动，这一条按满足处理。
+- 实测结束后没有遗留的探测进程（只有 ChatGPT 应用自己的 app-server）。
+
+第 2、3 条由 Claude 定稿 `docs/client.md` 时答复。用户授权由 Claude 合并：`codex/m4-probe` 已合入 main（`3e21ad5`）。
 
 ## 交接
 

@@ -1,6 +1,6 @@
 # M2 人工介入与恢复
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m2` · `/Users/xinjielin/.codex/worktrees/m2/sebLand`
 - **依据**：`docs/architecture.md` 第 2、5.1、5.5、6、7.5–7.8（含「M2 新增接口」）、8、9、13 节
@@ -45,24 +45,24 @@
 
 ### 验收
 
-- [ ] `uv run pytest` 全部通过，耗时少于 30 秒；只用临时 `SEBLAND_HOME`、临时仓库和假 CLI；测试结束后没有遗留进程
-- [ ] `ask_once`：`run --fg` 停在 `waiting_user`，有两个问题；`answer ID Q1 文本` 后仍是 `waiting_user`、只剩一题；`answer ID Q2 文本` 后在前台重跑同一阶段，假 CLI 日志显示提示词带有回答，最终到达 review
-- [ ] 交互式 `answer`（用伪终端或可注入的输入模拟）：编号选项、自由输入、回车取默认值都可用；没有默认值时回车会重新提问；`answers.md` 符合第 7.5 节格式
-- [ ] answer 的错误情况：QID 不存在退出 2；stdin 不是终端且没给 QID 退出 2；任务不在等问题（含设计闸门）退出 4
-- [ ] `--no-run`：answer 答完、approve、retry 加 `--no-run` 后，任务是 running 且锁空闲，没有调用 CLI；之后 `run ID --fg` 从该阶段继续并到达 review
-- [ ] `design_gate = "always"`：`run --fg` 停在 `gate = design_review`；`approve` 后走到 review；没有闸门时 `approve` 退出 4
-- [ ] claude 和 codex 各自的 fail、timeout、bad_json 都进入 failed，`error.kind` 分别为 `exit`、`timeout`、`bad_output`，`error.run` 指向对应运行；`blocked` 进入 failed，`summary` 写进 `error.message`
-- [ ] implement 失败后 `retry --from implement`：假 CLI 日志显示没有再调用 claude；复用原 worktree；`runs` 编号递增；`result.md` 改名为 `result.prev.md`；`error` 已清空
-- [ ] `retry --from design` 把 `design.md`、`result.md`、`verify.log` 改名，`verify` 重置为 null；前提不满足、状态不允许时退出 4，并提示当前允许的操作
-- [ ] `--reset`：输入 `y` 后 worktree 的 HEAD 等于 `base_sha`，已跟踪的改动和未跟踪文件都已清除，被忽略的文件保留；输入其他内容时什么都不做；非终端退出 2
-- [ ] stop：子进程中运行慢场景的 `run --fg`，`stop ID` 退出 0；任务进入 failed（`kind = stopped`）；有 `stopped` 事件；假 CLI 及其子进程已结束；锁已释放；`runner.pid` 已删除；前台进程退出码 143。对没有在运行的任务 stop 退出 4
-- [ ] stop 超时：用一个忽略 SIGTERM 的测试 runner（或可注入的等待时间）验证 15 秒后发 SIGKILL、stop 退出 1；测试本身要在 30 秒总时限内（等待时间可通过参数缩短）
-- [ ] 中断后继续：用 SIGKILL 结束一个前台 runner，`run ID --fg` 能继续并到达 review；旧 runs 条目的 `outcome` 为 `interrupted`
-- [ ] accept / reject 只在 review 时可用，有对应事件；accept 输出合并命令；目标仓库 base 分支不变
-- [ ] clean 只在 accepted / rejected 时可用：worktree 目录已删除，分支仍在，`state.worktree` 为 null，`show` 显示「worktree 已清理」；有未提交改动时不加 `--force` 退出 4，加了就成功
-- [ ] runner 运行期间，对同一任务执行 answer、approve、retry、accept、reject、clean 都退出 4，状态不被破坏
-- [ ] 验收命令用 `&` 启动的后台进程，在 `run_verify()` 返回后已不存在
-- [ ] README 只写实际验证过的命令；交接记录基线 SHA 和交付 SHA
+- [x] `uv run pytest` 全部通过，耗时少于 30 秒；只用临时 `SEBLAND_HOME`、临时仓库和假 CLI；测试结束后没有遗留进程
+- [x] `ask_once`：`run --fg` 停在 `waiting_user`，有两个问题；`answer ID Q1 文本` 后仍是 `waiting_user`、只剩一题；`answer ID Q2 文本` 后在前台重跑同一阶段，假 CLI 日志显示提示词带有回答，最终到达 review
+- [x] 交互式 `answer`（用伪终端或可注入的输入模拟）：编号选项、自由输入、回车取默认值都可用；没有默认值时回车会重新提问；`answers.md` 符合第 7.5 节格式
+- [x] answer 的错误情况：QID 不存在退出 2；stdin 不是终端且没给 QID 退出 2；任务不在等问题（含设计闸门）退出 4
+- [x] `--no-run`：answer 答完、approve、retry 加 `--no-run` 后，任务是 running 且锁空闲，没有调用 CLI；之后 `run ID --fg` 从该阶段继续并到达 review
+- [x] `design_gate = "always"`：`run --fg` 停在 `gate = design_review`；`approve` 后走到 review；没有闸门时 `approve` 退出 4
+- [x] claude 和 codex 各自的 fail、timeout、bad_json 都进入 failed，`error.kind` 分别为 `exit`、`timeout`、`bad_output`，`error.run` 指向对应运行；`blocked` 进入 failed，`summary` 写进 `error.message`
+- [x] implement 失败后 `retry --from implement`：假 CLI 日志显示没有再调用 claude；复用原 worktree；`runs` 编号递增；`result.md` 改名为 `result.prev.md`；`error` 已清空
+- [x] `retry --from design` 把 `design.md`、`result.md`、`verify.log` 改名，`verify` 重置为 null；前提不满足、状态不允许时退出 4，并提示当前允许的操作
+- [x] `--reset`：输入 `y` 后 worktree 的 HEAD 等于 `base_sha`，已跟踪的改动和未跟踪文件都已清除，被忽略的文件保留；输入其他内容时什么都不做；非终端退出 2
+- [x] stop：子进程中运行慢场景的 `run --fg`，`stop ID` 退出 0；任务进入 failed（`kind = stopped`）；有 `stopped` 事件；假 CLI 及其子进程已结束；锁已释放；`runner.pid` 已删除；前台进程退出码 143。对没有在运行的任务 stop 退出 4
+- [x] stop 超时：用一个忽略 SIGTERM 的测试 runner（或可注入的等待时间）验证 15 秒后发 SIGKILL、stop 退出 1；测试本身要在 30 秒总时限内（等待时间可通过参数缩短）
+- [x] 中断后继续：用 SIGKILL 结束一个前台 runner，`run ID --fg` 能继续并到达 review；旧 runs 条目的 `outcome` 为 `interrupted`
+- [x] accept / reject 只在 review 时可用，有对应事件；accept 输出合并命令；目标仓库 base 分支不变
+- [x] clean 只在 accepted / rejected 时可用：worktree 目录已删除，分支仍在，`state.worktree` 为 null，`show` 显示「worktree 已清理」；有未提交改动时不加 `--force` 退出 4，加了就成功
+- [x] runner 运行期间，对同一任务执行 answer、approve、retry、accept、reject、clean 都退出 4，状态不被破坏
+- [x] 验收命令用 `&` 启动的后台进程，在 `run_verify()` 返回后已不存在
+- [x] README 只写实际验证过的命令；交接记录基线 SHA 和交付 SHA
 
 ## 待确认
 
@@ -88,6 +88,14 @@
 3. **测试耗时**：审核时全套约 32 秒，略超「少于 30 秒」（Codex 测得 29.07 秒）。建议 M2 不因此返工；M3 卡的上限已放宽到 45 秒。
 
 **下一步**：Codex 先把最新的 main 合并进 `codex/m2`，按「必须改」修改并补测试，更新交接（改了什么、怎么验证的），状态保持「待验收」。Claude 复验通过后，由用户决定合入 main。
+
+**复审结论（2026-12-09）**：必须改已完成（`09a8d5f`），建议 2 也一起改了。
+
+- `signal_residual_processes()` 第一次 `killpg` 遇到 EPERM 时结束清理，保留验收结果。
+- `terminate_process_group()` 第一次 SIGTERM 遇到 EPERM 时，先看 leader 是否已经退出；SIGKILL 遇到 EPERM 时直接结束 leader。
+- 3 条新测试用注入的 EPERM 覆盖这两条路径。审核时在本机复现的那条验收命令，现在 `run_verify()` 正确返回 7。
+
+Claude 复跑 `uv run pytest -q`：161 项通过，耗时 28.5 秒，没有遗留进程；18 条验收全部满足。审核通过，用户授权由 Claude 合并：`main` 已快进到 `09a8d5f`；合入 M4 之后在 main（`3e21ad5`）上复跑，仍是 161 项通过。
 
 ## 交接
 
