@@ -1,0 +1,107 @@
+import type { Denial, Event, FileChange, RunStatus, Usage } from './contracts'
+
+type Tool = { item: string; start?: Extract<Event, { type: 'tool.start' }>['data']
+  end?: Extract<Event, { type: 'tool.end' }>['data']; denial?: Denial }
+export interface RunBlock {
+  kind: 'run'
+  key: string
+  agent: string
+  status: RunStatus
+  model?: string
+  text: Map<string, { done: boolean; text: string }>
+  tools: Map<string, Tool>
+  files: FileChange[]
+  changedFiles: string[]
+  reply?: { text: string; truncated: boolean }
+  usage?: Usage
+  error?: string
+}
+type TimelineEntry = RunBlock
+  | { kind: 'user'; key: string; text: string }
+  | { kind: 'task'; key: string; id: string; title: string }
+  | { kind: 'notice'; key: string; text: string; level: 'info' | 'warn' }
+
+export function timeline(events: Event[]) {
+  const entries: TimelineEntry[] = []
+  const runs = new Map<string, RunBlock>()
+  let lastAgent: string | undefined
+  for (const event of events) {
+    switch (event.type) {
+      case 'message.user':
+        entries.push({ kind: 'user', key: event.cursor, text: event.data.text })
+        break
+      case 'task.created':
+        entries.push({ kind: 'task', key: event.cursor, id: event.data.task, title: event.data.title })
+        break
+      case 'notice':
+        entries.push({ kind: 'notice', key: event.cursor, ...event.data })
+        break
+      case 'thread.update': break
+      default: {
+        if (!event.run || !event.agent) break
+        let run = runs.get(event.run)
+        if (!run) {
+          run = { kind: 'run', key: event.run, agent: event.agent, status: 'queued',
+            text: new Map(), tools: new Map(), files: [], changedFiles: [] }
+          runs.set(event.run, run)
+          entries.push(run)
+        }
+        switch (event.type) {
+          case 'run.status': {
+            run.status = event.data.status
+            if (event.data.status === 'running') run.model = event.data.model
+            if ('denials' in event.data) {
+              run.changedFiles = event.data.changed_files
+              run.error = event.data.error
+              for (const denial of event.data.denials) {
+                run.tools.set(denial.item, { ...run.tools.get(denial.item), item: denial.item, denial })
+              }
+            }
+            break
+          }
+          case 'text.delta': {
+            const previous = run.text.get(event.data.item)
+            if (!previous?.done) run.text.set(event.data.item, { done: false, text: (previous?.text ?? '') + event.data.text })
+            break
+          }
+          case 'text.done':
+            run.text.set(event.data.item, { done: true, text: event.data.text })
+            break
+          case 'tool.start':
+            run.tools.set(event.data.item, { ...run.tools.get(event.data.item), item: event.data.item, start: event.data })
+            break
+          case 'tool.end':
+            run.tools.set(event.data.item, { ...run.tools.get(event.data.item), item: event.data.item, end: event.data })
+            break
+          case 'file.change': run.files.push(event.data); break
+          case 'usage': run.usage = event.data; break
+          case 'message.agent':
+            run.reply = event.data
+            lastAgent = event.agent
+            break
+        }
+      }
+    }
+  }
+  return { entries, runs: [...runs.values()], lastAgent }
+}
+
+export function runText(run: RunBlock): string[] {
+  if (run.text.size) return [...run.text.values()].map(({ text }) => text)
+  return run.reply ? [run.reply.text] : []
+}
+
+export function totalUsage(runs: RunBlock[]): Usage {
+  const total: Usage = { models: [], input_tokens: 0, output_tokens: 0 }
+  const models = new Set<string>()
+  for (const { usage } of runs) {
+    if (!usage) continue
+    for (const model of usage.models) models.add(model)
+    total.input_tokens += usage.input_tokens
+    total.output_tokens += usage.output_tokens
+    for (const key of ['cache_read_tokens', 'cache_write_tokens', 'reasoning_tokens', 'cost_usd'] as const) {
+      if (usage[key] !== undefined) total[key] = (total[key] ?? 0) + usage[key]
+    }
+  }
+  return { ...total, models: [...models] }
+}
