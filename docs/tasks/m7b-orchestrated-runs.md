@@ -75,14 +75,15 @@ Claude 提出的设计：
 
 ## 交接
 
-- **分支与提交**　`codex/m7b-orchestrated-runs`，worktree 位于 `/Users/xinjielin/.codex/worktrees/m7b-orchestrated-runs/sebLand`。基线为 `5b8a099`，本卡与实现同在提交 `feat(chat): support orchestrated runs`。
+- **分支与提交**　`codex/m7b-orchestrated-runs`，worktree 位于 `/Users/xinjielin/.codex/worktrees/m7b-orchestrated-runs/sebLand`。实现提交为 `f2fda42`，起始基线为 `5b8a099`。合并提交 `ba93cfe` 纳入了 `main` 的 `ac73695`，合并无冲突。
 - **改动**　`Store.create_run` 受理实际权限、来源、完整输入和 `fresh`。runner 沿用实际目录的写锁，保存 Git 结果，并把已提交的文件计入 `changed_files`。`orchestrated_prompt(thread, instructions, attach)` 接收按顺序排列的附件编号，复用 `resolve_attachment(thread, ref)` 读取、校验。旧客户端更新 agent 时若省略 `confirm_write`，保留已经保存的值。
 
 ### 验证
 
 #### 全量测试
 
-- `uv run pytest -q` 通过，共 213 项，用时 76.32 秒，包含原有 195 项和 M7b 新增 18 项。专项命令 `uv run pytest -q tests/test_m7b_runs.py` 也曾单独通过 18 项，最终实现随全量命令复验。
+- 合入 `main` 后，在 M7b worktree 重跑 `uv run pytest -q`，**265 项全部通过**，用时 77.89 秒。
+- 合并前的全量测试通过 213 项，用时 76.32 秒，包含原有 195 项和 M7b 新增 18 项。专项命令 `uv run pytest -q tests/test_m7b_runs.py` 也单独通过 18 项。
 
 #### 权限
 
@@ -116,7 +117,7 @@ Claude 提出的设计：
 #### 普通运行及改动范围
 
 - 同一专项命令中的 `test_ordinary_and_legacy_run_shape` 核对普通运行仅新增 `origin: "user"` 和 `git`。旧运行读取时补默认值，磁盘上的原记录无需迁移。
-- `git diff --stat main...HEAD` 仅列出本卡负责的文件。`git diff --check` 无格式错误。
+- 合入 `main` 后，`git diff --stat main...HEAD` 仍只列出本卡负责的 8 个文件。`git diff --check main...HEAD` 无格式错误。
 
 ### 实测结论与下一步
 
