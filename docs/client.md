@@ -359,7 +359,7 @@ M7-0 的试演（E8）里，需求写具体之后，三次都按这个顺序分�
 - **agent 的回复，中控只看字数和交接**（v0.9）：中控分派的运行，结束通知写回复的字数和交接；不是中控分派的运行，只写回复的字数，不给正文。
 - **交接的取法**：回复里最后一个以「【交接】」开头的行（行首的 `#`、`*`、`>` 和空白不算）到回复结束，去掉「【交接】」和这一行剩下的 `*`、空白，最多 500 字符，超出时截断并注明「交接过长，已截断」；找不到时写「（没有写交接）」。
 - 你直接发给 agent 的消息，单条超过 4000 字符时截断；不是交给中控的内容，合计超过 2 万字符时从最早的开始省略。
-- 结束通知写明状态、用时、出错原因、改动的文件和提交（`Run.git`，第 7.1 节）。被停止的运行没有回复，也没有交接。
+- 结束通知写明状态、用时、出错原因、改动的文件和提交（`Run.git`，第 7.1 节）。被停止的运行没有回复，也没有交接。出错原因里夹带了回复正文时（Claude 会把回复放进出错原因），中控看到的出错原因省略这段正文（M7e 实现时补充）。
 
 **工具**：
 
@@ -750,7 +750,7 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
 | M5 本地服务 | 已完成（2026-12-10），分三张卡：M5a 本地服务与 Claude 对话（`docs/tasks/m5a-serve.md`）、M5b Codex 的对话运行（`docs/tasks/m5b-codex-chat.md`）、M5c 推送流的开销（`docs/tasks/m5c-stream-cost.md`） | M3、M4b |
 | M6 桌面客户端 | 第一版已完成（2026-12-10），先接的是假服务；M5a 之后可以接真实的服务（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
 | M6b 桌面客户端跟进 | 已完成（2026-12-10）：从 @ 列表选择 agent、未完成的工具调用、继续中断的任务（`docs/tasks/m6b-desktop-followup.md`） | 第 9 节契约 |
-| **M7 中控** | 已完成（2026-12-10）。用 DeepSeek（2026-12-10 选定）。实测卡 M7-0 已完成（2026-12-10），结论已补进第 7.1、8 节（本文 v0.8）。实现分四张卡：M7a provider 与 DeepSeek 适配器（`docs/tasks/m7a-provider.md`）、M7b 中控分派的运行（`docs/tasks/m7b-orchestrated-runs.md`）、M7c 中控循环与接口（`docs/tasks/m7c-orchestrator.md`）、M7d 桌面端的中控（`docs/tasks/m7d-desktop-orchestrator.md`）。中控默认不启用，在配置里设 `provider = "deepseek"` 后启用（第 8.6 节）。M7e 中控只协调和传递（`docs/tasks/m7e-orchestrator-handoff.md`） | M5、M6 |
+| **M7 中控** | 已完成（2026-12-10）。用 DeepSeek（2026-12-10 选定）。实测卡 M7-0 已完成（2026-12-10），结论已补进第 7.1、8 节（本文 v0.8）。实现分四张卡：M7a provider 与 DeepSeek 适配器（`docs/tasks/m7a-provider.md`）、M7b 中控分派的运行（`docs/tasks/m7b-orchestrated-runs.md`）、M7c 中控循环与接口（`docs/tasks/m7c-orchestrator.md`）、M7d 桌面端的中控（`docs/tasks/m7d-desktop-orchestrator.md`）。中控默认不启用，在配置里设 `provider = "deepseek"` 后启用（第 8.6 节）。M7e 中控只协调和传递，已完成（2026-12-10，`docs/tasks/m7e-orchestrator-handoff.md`） | M5、M6 |
 | 以后 | 手机接续、接入 Gemini 等第三个 CLI、独立 worktree 之外的更多隔离方式 | — |
 
 **M5 + M6 完成时就可以开始用**：打开 app，选项目，@claude 讨论方案、@codex 写代码，实时看到过程，随时停止，改动由你决定是否提交。M7 之后，不选 agent、或者一次选几个，都能让中控按你的话安排先后。
