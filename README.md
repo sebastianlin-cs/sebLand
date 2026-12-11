@@ -136,6 +136,32 @@ uv run sebland serve
 
 桌面开发联调使用 `SEBLAND_DESKTOP_BACKEND` 指向当前 checkout 的 `.venv/bin/sebland`，再从桌面目录运行 `npm run dev`。
 
+### 中控（M7，开发中）
+
+在 `~/.sebland/config.toml` 中用 `[orchestrator]` 配置中控的模型服务。M7a 提供 DeepSeek 适配器，中控循环和桌面入口由后续 M7 任务接入。以下为默认值。
+
+```toml
+[orchestrator]
+provider = ""  # 中控接入后，改为 "deepseek" 启用
+model = "deepseek-v4-pro"
+api_key_env = "DEEPSEEK_API_KEY"
+base_url = "https://api.deepseek.com"
+reasoning_effort = "low"  # "none" 关闭思考
+max_tokens = 8192        # 输出上限，含思考
+timeout_s = 300          # 整次模型请求
+io_timeout_s = 45        # 单次读写
+max_cost_usd_per_thread = 1  # 每个会话的美元上限，0 表示不限
+price_cache_hit = 0.044  # 每百万 token 的美元单价
+price_cache_miss = 1.32
+price_output = 3.96
+```
+
+可以把 key 设为环境变量 `DEEPSEEK_API_KEY`，或设为 `api_key_env` 指定的变量。变量未设置时，sebland 会读取 macOS 钥匙串。从访达启动桌面 app 时，可用下列命令把 key 存进钥匙串，在命令提示时输入。
+
+```sh
+security add-generic-password -a deepseek -s sebland-deepseek -w
+```
+
 ### M2 人工介入与恢复
 
 根据任务当前状态选用命令。这里的 `ID` 可以是完整任务编号或唯一缩写。
