@@ -1,6 +1,6 @@
 # M7d 桌面端的中控
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7d-desktop-orchestrator` · `/Users/xinjielin/.codex/worktrees/m7d-desktop-orchestrator/sebLand`
 - **依据**：`docs/client.md` v0.8 第 6.1、8.4、8.5、9.3–9.5、10 节，以它为准
@@ -45,27 +45,29 @@
 
 ### 验收
 
-- [ ] 在 `desktop/` 下，`npm ci`、`npm run typecheck`、`npm test`、`npm run build` 都成功；测试结束后没有遗留的假服务进程
-- [ ] 单元测试：
+- [x] 在 `desktop/` 下，`npm ci`、`npm run typecheck`、`npm test`、`npm run build` 都成功；测试结束后没有遗留的假服务进程
+- [x] 单元测试：
   - 「发给谁」的函数覆盖：没启用时选 0、1、2 个；启用后选 0、1、2 个；启用了但没有 key；
   - 时间线正确放置 `message.orchestrator`、`orchestrator.status`、`orchestrator.delegate`、`orchestrator.request`、`orchestrator.resolve`；确认卡片在 `resolve` 前后的状态正确；`delegate` 和 `resolve` 链接到运行；
   - 运行的 `git` 显示短 sha
-- [ ] 假服务的接口测试：交给中控的消息返回 `"orchestrator": true`，并按脚本产生事件；卡片的「执行」「修改」「取消」「回答」和停止中控各一个用例；处理过的卡片再处理返回 409
-- [ ] 在 `npm run dev`（假服务）里走一遍：
+- [x] 假服务的接口测试：交给中控的消息返回 `"orchestrator": true`，并按脚本产生事件；卡片的「执行」「修改」「取消」「回答」和停止中控各一个用例；处理过的卡片再处理返回 409
+- [x] 在 `npm run dev`（假服务）里走一遍：
   - 不选 agent 发消息，依次看到「交给中控」、思考中、中控的回复、只读分派和它的运行、确认卡片；
   - 点「修改」改了指令再执行，运行用的是改过的指令；再走一遍，点「取消」；
   - 中途点停止；
   - 运行卡片上有提交；右侧有中控的花费。
 
   交接里逐项写看到的结果，可以附截图的路径
-- [ ] 中控没启用时，界面与 M6b 相同，已有的测试照常通过
-- [ ] `npm audit --omit=dev` 为 0；`git diff --stat main...HEAD` 只涉及 `desktop/` 和本卡
+- [x] 中控没启用时，界面与 M6b 相同，已有的测试照常通过
+- [x] `npm audit --omit=dev` 为 0；`git diff --stat main...HEAD` 只涉及 `desktop/` 和本卡
 - [ ] 人工核对（用户）：M7c 合入后，用真实服务走一遍上面的流程
 
 ## 待确认
 
 1. **中控的文字首版不流式显示**（Claude 提出，同 M7a 卡「待确认」第 2 条）：中控思考期间只显示「中控思考中」，一次调用结束后显示完整的回复。
    - **答复**（2026-12-10）：用户定稿本卡时同意。
+
+**验收**（2026-12-10，Claude）：对照交接逐条核对「验收」，前 6 条都有结果、都满足，已勾选；第 7 条要等 M7c 合入后由用户用真实服务核对，先不勾。M7a 先合入了 main，本分支不能快进。main 新增的改动都不在 `desktop/`，合并不冲突，用户同意这次由 Claude 直接合并，不再交回 Codex 重跑（2026-12-10）；合并后的 `desktop/` 与本分支逐字节相同。改动范围由 Claude 复核，只涉及 `desktop/` 和本卡；其余以交接为准。另：完整的 `npm audit` 报了开发依赖里的 11 个中危、1 个高危，不在本卡的要求内。
 
 ## 交接
 

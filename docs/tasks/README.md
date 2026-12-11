@@ -41,7 +41,7 @@
 | [M7a 中控的 provider 与 DeepSeek 适配器](m7a-provider.md) | 已完成 | Codex |
 | [M7b 中控分派的运行](m7b-orchestrated-runs.md) | 待开始 | Codex |
 | [M7c 中控循环与接口](m7c-orchestrator.md) | 待开始 | Codex |
-| [M7d 桌面端的中控](m7d-desktop-orchestrator.md) | 待开始 | Codex |
+| [M7d 桌面端的中控](m7d-desktop-orchestrator.md) | 已完成 | Codex |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
@@ -86,6 +86,7 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 - **M7-0 已完成**（2026-12-10）：已验收并合入 main。DeepSeek 的接口能撑起中控：工具调用、流式输出、前缀缓存和错误处理都实测可用，只用标准库就能实现，实测花费约 0.02 美元。需求写清楚后，三次试演中控都按「Claude 出方案 → Codex 实现 → Claude 验收合并」的顺序分派。提交和合并：可写的 Claude 加上 git 规则能做，Codex 在沙箱里仍然不能提交。接下来 Claude 根据实测定稿 `docs/client.md` 第 7、8 节（含卡上「待确认」第 8、9 条），再拆 M7 的实现卡。
 - **M7 实现卡**（2026-12-10，用户已定稿）：Claude 按 M7-0 的实测写了 `docs/client.md` v0.8（第 7.1、8 节，以及第 5、6.3、9、10 节的对应部分），并拆成四张卡：M7a provider 与 DeepSeek 适配器、M7b 中控分派的运行、M7c 中控循环与接口、M7d 桌面端的中控。M7a、M7b、M7d 的负责文件不重叠，可以同时派给三个 Codex 会话；M7c 等 M7a、M7b 合入 main 后再派。各卡「待确认」里 Claude 新提的设计，用户定稿时一并同意。派活时说：「读 `docs/tasks/<文件名>`，按卡开始。」
 - **M7a 已完成**（2026-12-10）：已验收并合入 main。sebland 能只用标准库调用 DeepSeek：流式解析、用量和金额、超时与重试、错误分类、从环境变量或钥匙串读 key，另有给 M7c 用的假 DeepSeek 服务。真实冒烟一次调用花费约 0.00002 美元。
+- **M7d 已完成**（2026-12-10）：已验收并合入 main。桌面端接上了中控：消息发给谁的提示、中控的回复和分派、确认卡片和提问卡片、停止、运行的提交、中控的花费和 `confirm_write`，目前接的是假服务。M7a 先合入后本分支不能快进，用户同意这次由 Claude 直接合并（只改 `desktop/`，与 main 新增的改动不重叠）。最后一条人工核对等 M7c 合入后由用户用真实服务做。
 - 第 13 节说从 M2 起可以用 sebland 自己来跑 sebLand 的开发任务。是否这样做由用户决定，不影响卡的内容。
 
 注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。
