@@ -130,7 +130,17 @@ class Store:
         })
         return path
 
-    def create_run(self, thread: Path, agent: dict, workdir: str, cursor: str, session: dict) -> tuple[Path, dict]:
+    def create_run(
+        self, thread: Path, agent: dict, workdir: str, cursor: str, session: dict, *,
+        access: str | None = None, origin: str = "user", prompt: str | None = None,
+        fresh: bool = False,
+    ) -> tuple[Path, dict]:
+        if access is None:
+            access = agent["access"]
+        if access not in ("read", "write") or (access == "write" and agent["access"] != "write"):
+            raise Problem(422, f"运行权限 {access} 无效或高于 @{agent['name']} 的配置 {agent['access']}")
+        if origin not in ("user", "orchestrator"):
+            raise Problem(422, f"运行来源无效：{origin}")
         while True:
             path = new_directory(thread / "runs", 12)
             if not any((t / "runs" / path.name).exists() for t in self.threads() if t != thread):
@@ -138,14 +148,19 @@ class Store:
             path.rmdir()
         run = {
             "id": path.name, "thread": thread.name, "agent": agent["name"],
-            "runtime": agent["runtime"], "access": agent["access"], "status": "queued",
+            "runtime": agent["runtime"], "access": access, "status": "queued",
             "session": None, "new_session": None, "workdir": workdir, "created_at": now_iso(),
             "started_at": None, "ended_at": None, "error": None,
-            "changed_files": [], "denials": [], "usage": None,
+            "changed_files": [], "denials": [], "usage": None, "origin": origin, "git": None,
         }
-        write_json(path / "input.json", {"cursor": cursor, "agent": agent, "session": session})
+        run_input = {"cursor": cursor, "agent": agent, "session": {} if fresh else session}
+        if prompt is not None:
+            run_input["prompt"] = prompt
+        if fresh:
+            run_input["fresh"] = True
+        write_json(path / "input.json", run_input)
         write_json(path / "run.json", run)
-        append(thread, "run.status", run=run, status="queued")
+        append(thread, "run.status", run=run, status="queued", origin=origin)
         return path, run
 
     def prepare_workdir(self, path: Path, thread: dict, project: dict) -> None:

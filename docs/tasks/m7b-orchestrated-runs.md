@@ -1,6 +1,6 @@
 # M7b 中控分派的运行
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7b-orchestrated-runs` · `/Users/xinjielin/.codex/worktrees/m7b-orchestrated-runs/sebLand`
 - **依据**：`docs/client.md` v0.8 第 5、6.3、7.1、9.3、9.4、9.6 节，以它为准
@@ -75,10 +75,50 @@ Claude 提出的设计：
 
 ## 交接
 
-<!-- 完成时由 agent 填写 -->
+- **分支与提交**　`codex/m7b-orchestrated-runs`，worktree 位于 `/Users/xinjielin/.codex/worktrees/m7b-orchestrated-runs/sebLand`。基线为 `5b8a099`，本卡与实现同在提交 `feat(chat): support orchestrated runs`。
+- **改动**　`Store.create_run` 受理实际权限、来源、完整输入和 `fresh`。runner 沿用实际目录的写锁，保存 Git 结果，并把已提交的文件计入 `changed_files`。`orchestrated_prompt(thread, instructions, attach)` 接收按顺序排列的附件编号，复用 `resolve_attachment(thread, ref)` 读取、校验。旧客户端更新 agent 时若省略 `confirm_write`，保留已经保存的值。
 
-- **分支与提交**：
-- **改动**：
-- **验证**：<!-- 按「验收」逐条写：实际运行的命令和结果要点；没运行的写明原因。验收只看这里，不重跑 -->
-- **实测结论**：
-- **未完成 / 下一步**：
+### 验证
+
+#### 全量测试
+
+- `uv run pytest -q` 通过，共 213 项，用时 76.32 秒，包含原有 195 项和 M7b 新增 18 项。专项命令 `uv run pytest -q tests/test_m7b_runs.py` 也曾单独通过 18 项，最终实现随全量命令复验。
+
+#### 权限
+
+- `uv run pytest -q tests/test_m7b_runs.py` 中的 `test_read_override_prompt_and_seen` 和 `test_read_agent_cannot_request_write` 验证 Claude 收到 `--permission-mode plan` 且没有 `--allowedTools`，Codex 续接请求使用 `read-only`，只读 agent 要求 write 返回 422。
+
+#### 输入与游标
+
+- 同一专项命令中的 `test_read_override_prompt_and_seen` 在 Claude、Codex 各验证了带 CRLF 的 `prompt.md` 逐字节一致，续接的 `seen` 保持原值，之后直接 @ 补上用户消息和中控回复。首次或重置后分派时 `seen` 为 `"0"`，同时覆盖了显式空输入。
+
+#### fresh 与项目目录锁
+
+- 同一专项命令中的 `test_fresh_uses_project_lock_and_keeps_codex_state` 在 worktree 会话中，把可写运行的实际目录设为项目路径。假 Codex 新开线程、从零计算用量、无新开提示，`thread.json` 的 `agents` 前后相同。另一个会话在项目目录的可写运行先排队，前一个运行结束后才进入 running。
+
+#### Run.git
+
+- 同一专项命令中的 `test_run_git_records_writes_at_every_exit` 对照真实临时仓库检查分支、前后 HEAD、提交 SHA 和标题，覆盖 0、2、25 次提交。25 次只保留最新的 20 次。终态事件与 `run.json` 一致，失败、停止、runner 被杀死后的恢复均有记录，也覆盖了分离 HEAD 和已提交的改动文件仍列出的情况。
+- `test_project_without_head_has_null_git` 验证非 Git 目录和没有提交的仓库均为 null。只读例也为 null。`test_git_error_does_not_fail_chat` 分别模拟开始和结束时读取 Git 失败，运行仍完成，写入一行 stderr 诊断。
+
+#### 附件
+
+- 同一专项命令中的 `test_attachments_format_truncation_and_validation` 验证第 6.3 节的格式、顺序、完整回复、文件与提交、消息原文。超过 2 万字符时指令完整，截断注明全文位置。不存在的编号、其他会话的运行、未结束的运行和回复游标均返回带原因的 422，也覆盖了失败运行缺少回复的提示。
+
+#### 中控回复
+
+- 同一专项命令中的 `test_compose_orchestrator_history` 验证 `[中控]` 和截断时指向 `orchestrator/history.jsonl` 的提示。
+
+#### confirm_write
+
+- 同一专项命令中的 `test_confirm_write_http_and_toml` 通过现有 `PUT /api/agents/{name}` 设置 false，通过 `GET /api/agents` 读回。两个默认 agent 的 TOML 不写该项，读取结果为 true。修改后 TOML 保存 false 且配置哈希变化，非布尔值返回 422。旧客户端省略该字段时保留已保存的值。
+
+#### 普通运行及改动范围
+
+- 同一专项命令中的 `test_ordinary_and_legacy_run_shape` 核对普通运行仅新增 `origin: "user"` 和 `git`。旧运行读取时补默认值，磁盘上的原记录无需迁移。
+- `git diff --stat main...HEAD` 仅列出本卡负责的文件。`git diff --check` 无格式错误。
+
+### 实测结论与下一步
+
+- 验收使用假 Claude、假 Codex App Server、真实临时 Git 仓库和本地 HTTP 服务。
+- 交给 Claude 按卡验收。M7c 合入前的真实代理与快进合并联调按其任务卡进行。

@@ -1,9 +1,11 @@
 """根据会话事件和各 agent 的游标拼接本轮输入。"""
 
 import json
+import re
 from pathlib import Path
 
-from sebland.chat.store import events
+from sebland.chat.store import ACTIVE, Problem, Store, events, read_json
+from sebland.paths import Paths
 
 
 REPLY_LIMIT = 4000
@@ -34,6 +36,11 @@ def compose(thread: Path, agent: str, seen: int, cursor: int) -> str:
             continue
         if event["type"] == "message.user":
             history.append(f"[你] {event['data']['text']}")
+        elif event["type"] == "message.orchestrator":
+            text = event["data"]["text"]
+            if event["data"].get("truncated") or len(text) > REPLY_LIMIT:
+                text = text[:REPLY_LIMIT] + f"\n（已截断，全文见 {thread / 'orchestrator/history.jsonl'}）"
+            history.append(f"[中控] {text}")
         elif event["type"] == "message.agent" and event["agent"] != agent:
             text = event["data"]["text"]
             if event["data"]["truncated"]:
@@ -56,3 +63,80 @@ def compose(thread: Path, agent: str, seen: int, cursor: int) -> str:
     if not included:
         return current
     return HISTORY + "\n".join(reversed(included)) + "\n" + last
+
+
+def resolve_attachment(thread: Path, ref: str) -> dict:
+    if isinstance(ref, str) and re.fullmatch(r"m[1-9][0-9]*", ref):
+        for event in events(thread):
+            if event["cursor"] == ref[1:]:
+                if event["type"] != "message.user":
+                    raise Problem(422, f"附件 {ref} 指向的不是你发的消息")
+                return {"kind": "message", "ref": ref, "text": event["data"]["text"]}
+        raise Problem(422, f"附件 {ref} 指向的消息不存在")
+    if not isinstance(ref, str) or not re.fullmatch(r"[0-9a-f]{12}", ref):
+        raise Problem(422, f"附件编号无效：{ref}")
+
+    path = thread / "runs" / ref
+    try:
+        run = read_json(path / "run.json")
+    except FileNotFoundError:
+        store = Store(Paths(thread.parent.parent.parent.parent))
+        try:
+            store.run(ref)
+        except Problem:
+            raise Problem(422, f"附件 {ref} 指向的运行不存在") from None
+        raise Problem(422, f"附件 {ref} 指向的运行不属于这个会话") from None
+    if run["status"] in ACTIVE:
+        raise Problem(422, f"附件 {ref} 指向的运行还没结束")
+    try:
+        reply = (path / "reply.md").read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        reply = None
+    return {"kind": "run", "ref": ref, "text": reply, "run": run}
+
+
+def _attachment_text(number: int, attachment: dict) -> tuple[str, str]:
+    ref, text = attachment["ref"], attachment["text"]
+    if attachment["kind"] == "message":
+        return f"\n\n（附件 {number}：你的消息 {ref}）\n{text}", f"events.jsonl 中的消息 {ref}"
+
+    run = attachment["run"]
+    if text is None:
+        reason = f"；原因：{run['error']}" if run.get("error") else ""
+        text = f"（没有回复，运行状态：{run['status']}{reason}）"
+    files = "、".join(run["changed_files"]) or "无"
+    commits = "、".join(
+        f"{commit['sha']} {commit['subject']}" for commit in (run.get("git") or {}).get("commits", [])
+    ) or "无"
+    return (
+        f"\n\n（附件 {number}：@{run['agent']} 的回复，运行 {ref}）\n"
+        f"{text}\n（这个运行改动的文件：{files}；提交：{commits}）",
+        f"runs/{ref}/reply.md" if attachment["text"] is not None else f"runs/{ref}/run.json",
+    )
+
+
+def _truncation(attachments: list[tuple[str, str]]) -> str:
+    if not attachments:
+        return ""
+    locations = "、".join(location for _, location in attachments)
+    return f"\n（附件已截断，全文见 {locations}）"
+
+
+def orchestrated_prompt(thread: Path, instructions: str, attach: list[str]) -> str:
+    prompt = f"（中控的指令）\n{instructions}"
+    attachments = [
+        _attachment_text(number, resolve_attachment(thread, ref))
+        for number, ref in enumerate(attach, 1)
+    ]
+    if len(prompt) + sum(len(text) for text, _ in attachments) <= PROMPT_LIMIT:
+        return prompt + "".join(text for text, _ in attachments)
+    for index, (text, _) in enumerate(attachments):
+        remaining = PROMPT_LIMIT - len(prompt)
+        if len(text) + len(_truncation(attachments[index + 1:])) <= remaining:
+            prompt += text
+            continue
+        note = _truncation(attachments[index:])
+        if len(note) <= remaining:
+            prompt += text[:remaining - len(note)] + note
+        break
+    return prompt

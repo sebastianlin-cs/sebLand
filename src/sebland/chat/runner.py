@@ -48,6 +48,29 @@ def _pid(path: Path) -> int | None:
     return None
 
 
+def _git_diagnostic(path: Path, exc: Exception) -> None:
+    reason = " ".join(str(exc).splitlines())
+    message = f"[sebland] Git 运行记录失败：{reason}"
+    try:
+        with (path / "stderr.log").open("a", encoding="utf-8") as stderr:
+            stderr.write(message + "\n")
+    except OSError:
+        print(message, file=sys.stderr)
+
+
+def _finish_git(path: Path, run: dict) -> None:
+    try:
+        start = read_json(path / "git-before.json")
+    except FileNotFoundError:
+        return
+    try:
+        run["git"], committed = git.run_end(Path(run["workdir"]).resolve(), start)
+    except git.GitError as exc:
+        _git_diagnostic(path, exc)
+    else:
+        run["changed_files"] = sorted(committed.union(run["changed_files"]))
+
+
 def _finish(thread: Path, path: Path, run: dict, status: str, error: str | None = None) -> None:
     ended_at = now_iso()
     started = run["started_at"] or ended_at
@@ -59,6 +82,8 @@ def _finish(thread: Path, path: Path, run: dict, status: str, error: str | None 
     }
     if error is not None:
         data["error"] = error
+    if run["access"] == "write":
+        data["git"] = run["git"]
     write_json(path / "finishing.json", {"run": run, "data": data})
     _publish_finish(thread, path, run, data)
 
@@ -74,11 +99,19 @@ def _publish_finish(thread: Path, path: Path, run: dict, data: dict, *, recoveri
     if datetime.fromisoformat(thread_info["updated_at"]) < datetime.fromisoformat(run["ended_at"]):
         thread_info["updated_at"] = run["ended_at"]
         write_json(thread / "thread.json", thread_info)
+    (path / "git-before.json").unlink(missing_ok=True)
     (path / "finishing.json").unlink(missing_ok=True)
 
 
-def read_run(path: Path, *, under_lock: bool = False) -> dict:
+def _load_run(path: Path) -> dict:
     run = read_json(path / "run.json")
+    run.setdefault("origin", "user")
+    run.setdefault("git", None)
+    return run
+
+
+def read_run(path: Path, *, under_lock: bool = False) -> dict:
+    run = _load_run(path)
     finishing = path / "finishing.json"
     if (run["status"] not in ACTIVE and not finishing.is_file()) or _pid(path) is not None:
         return run
@@ -92,7 +125,8 @@ def read_run(path: Path, *, under_lock: bool = False) -> dict:
     if finishing.is_file():
         result = read_json(finishing)
         _publish_finish(thread, path, result["run"], result["data"], recovering=True)
-        return result["run"]
+        return _load_run(path)
+    _finish_git(path, run)
     _finish(thread, path, run, "failed", "runner 意外退出")
     return run
 
@@ -134,10 +168,12 @@ class ChatRun:
     def __init__(self, path: Path, paths: Paths, config: Config):
         self.path = path
         self.thread = path.parent.parent
-        self.run = read_json(path / "run.json")
+        self.run = _load_run(path)
         self.input = read_json(path / "input.json")
-        self.agent = self.input["agent"]
+        self.agent = {**self.input["agent"], "access": self.run["access"]}
         self.cursor = self.input["cursor"]
+        self.prompt = self.input.get("prompt")
+        self.fresh = self.input.get("fresh", False)
         self.cwd = Path(self.run["workdir"]).resolve()
         self.agents = Agents(paths)
         self.paths = paths
@@ -199,6 +235,9 @@ class ChatRun:
                         raise
 
     def _session(self) -> tuple[str | None, int]:
+        if self.fresh:
+            self.new_session = True
+            return None, 0
         with locked(self.lock):
             thread = read_json(self.thread / "thread.json")
             previous = thread["agents"].get(self.agent["name"], {})
@@ -218,6 +257,8 @@ class ChatRun:
         return previous["session"], int(previous.get("seen", "0"))
 
     def _remember(self, **fields) -> None:
+        if self.fresh:
+            return
         thread = read_json(self.thread / "thread.json")
         info = thread["agents"].setdefault(self.agent["name"], {})
         if info.get("generation", 0) == self.generation:
@@ -228,31 +269,60 @@ class ChatRun:
                 info.pop("reset_reason", None)
             write_json(self.thread / "thread.json", thread)
 
+    @contextmanager
+    def _track_git(self):
+        if self.run["access"] != "write":
+            yield
+            return
+        marker = self.path / "git-before.json"
+        before = None
+        error = None
+        try:
+            start = git.run_start(self.cwd)
+            if start is not None:
+                before = git.snapshot(self.cwd)
+                write_json(marker, start)
+        except (git.GitError, OSError) as exc:
+            error = exc
+        try:
+            yield
+        finally:
+            if error is None and before is not None:
+                try:
+                    after = git.snapshot(self.cwd)
+                except (git.GitError, OSError) as exc:
+                    error = exc
+                else:
+                    self.run["changed_files"] = sorted(
+                        path for path in before.keys() | after.keys() if before.get(path) != after.get(path)
+                    )
+                    _finish_git(self.path, self.run)
+            if error is not None:
+                _git_diagnostic(self.path, error)
+
     def _invoke(self) -> None:
-        session, seen = self._session()
-        prompt = compose(self.thread, self.agent["name"], seen, int(self.cursor))
-        atomic_write(self.path / "prompt.md", prompt)
-        before = git.snapshot(self.cwd) if self.run["access"] == "write" else None
         returncode = None
         failure = None
-        try:
-            self.signal.check()
-            if self.runtime == "codex":
-                returncode = codex.run_app_server(
-                    argv=codex.build_argv(self.config.bin, self.agent["extra_args"]),
-                    env=self._environment(), path=self.path, mapper=self.mapper, stop=self.signal,
-                    timeout=self.config.timeout_s, agent=self.agent,
-                    skill_dir=self.paths.agents / self.agent["name"] / "skills",
-                    session=session, prompt=prompt, on_thread=self._running, on_turn=self._seen,
-                )
-            else:
-                returncode = self._invoke_claude(session or str(uuid4()))
-        except Exception as exc:
-            failure = str(exc) or "对话运行失败"
-        finally:
-            if before is not None:
-                after = git.snapshot(self.cwd)
-                self.run["changed_files"] = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+        with self._track_git():
+            session, seen = self._session()
+            prompt = self.prompt
+            if prompt is None:
+                prompt = compose(self.thread, self.agent["name"], seen, int(self.cursor))
+            atomic_write(self.path / "prompt.md", prompt)
+            try:
+                self.signal.check()
+                if self.runtime == "codex":
+                    returncode = codex.run_app_server(
+                        argv=codex.build_argv(self.config.bin, self.agent["extra_args"]),
+                        env=self._environment(), path=self.path, mapper=self.mapper, stop=self.signal,
+                        timeout=self.config.timeout_s, agent=self.agent,
+                        skill_dir=self.paths.agents / self.agent["name"] / "skills",
+                        session=session, prompt=prompt, on_thread=self._running, on_turn=self._seen,
+                    )
+                else:
+                    returncode = self._invoke_claude(session or str(uuid4()))
+            except Exception as exc:
+                failure = str(exc) or "对话运行失败"
         self._complete(returncode, failure)
 
     def _invoke_claude(self, session: str) -> int:
@@ -299,16 +369,20 @@ class ChatRun:
             self.signal.check()
             self.run.update(status="running", started_at=now_iso(), session=session, new_session=self.new_session)
             state = {"session": session, "config_hash": self.agent["config_hash"]}
-            if self.runtime == "claude":
+            if self.runtime == "claude" and self.prompt is None:
                 state["seen"] = self.cursor
             elif self.new_session:
-                state.update(usage_base=0, seen="0")
+                state["seen"] = "0"
+                if self.runtime == "codex":
+                    state["usage_base"] = 0
             self._remember(**state)
             write_json(self.path / "run.json", self.run)
             self.emit("run.status", status="running", session=session, new_session=self.new_session,
                       model=model or self.agent["model"])
 
     def _seen(self) -> None:
+        if self.fresh or self.prompt is not None:
+            return
         with locked(self.lock):
             self._remember(seen=self.cursor)
 

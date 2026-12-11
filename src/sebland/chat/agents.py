@@ -12,7 +12,7 @@ from sebland.paths import Paths
 from sebland.state import now_iso
 
 NAME = re.compile(r"[a-z][a-z0-9-]{0,31}")
-DEFAULT_FIELDS = {"model": "", "allowed_tools": [], "extra_args": [], "env_passthrough": []}
+DEFAULT_FIELDS = {"model": "", "allowed_tools": [], "extra_args": [], "env_passthrough": [], "confirm_write": True}
 REQUIRED = ("title", "runtime", "access", "instructions")
 
 
@@ -68,6 +68,8 @@ def _check(value: dict, *, from_disk: bool = False) -> dict:
             raise Problem(422, f"{key} 必须是字符串数组")
     if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in fields["env_passthrough"]):
         raise Problem(422, "env_passthrough 必须包含有效的环境变量名")
+    if not isinstance(fields["confirm_write"], bool):
+        raise Problem(422, "confirm_write 必须是布尔值")
     # The runner validates the queued snapshot so a bad disk config gets a failed run.
     if not from_disk:
         validate_extra_args(fields)
@@ -89,9 +91,11 @@ def _quote(text: str) -> str:
     return json.dumps(text, ensure_ascii=False).replace("\x7f", r"\u007f")
 
 
-def _toml(value: str | list[str]) -> str:
+def _toml(value: str | list[str] | bool) -> str:
     if isinstance(value, list):
         return "[" + ", ".join(map(_quote, value)) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
     return _quote(value)
 
 
@@ -154,9 +158,19 @@ class Agents:
                 path.mkdir(parents=True)
             except FileExistsError as exc:
                 raise Problem(409, f"agent 已存在：{info['name']}") from exc
+        config = {key: value for key, value in info.items() if key not in {"name", "instructions"}}
+        if "confirm_write" not in value:
+            config.pop("confirm_write")
+            if name is not None:
+                # Older clients omit the new field when updating other settings.
+                try:
+                    previous = tomllib.loads((path / "agent.toml").read_text(encoding="utf-8"))
+                except (FileNotFoundError, ValueError):
+                    previous = {}
+                if isinstance(previous.get("confirm_write"), bool):
+                    config["confirm_write"] = previous["confirm_write"]
         atomic_write(path / "instructions.md", info["instructions"])
         _manifest(path)
-        config = {key: value for key, value in info.items() if key not in {"name", "instructions"}}
         atomic_write(path / "agent.toml", "".join(f"{key} = {_toml(value)}\n" for key, value in config.items()))
         return self.read(info["name"])
 

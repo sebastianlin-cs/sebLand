@@ -14,15 +14,35 @@ def emit(record):
     print(json.dumps(record, ensure_ascii=False), flush=True)
 
 
+def make_commits(count):
+    for number in range(1, count + 1):
+        path = Path(f"m7b-{number}.txt")
+        path.write_text(f"change {number}\n")
+        subprocess.run(["git", "add", "--", str(path)], check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=M7b Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", "commit", "-qm", f"改动 {number}"],
+            check=True,
+        )
+
+
 def main():
     argv = sys.argv[1:]
-    prompt = sys.stdin.read()
+    prompt = sys.stdin.buffer.read().decode("utf-8")
     session_option = "--session-id" if "--session-id" in argv else "--resume"
     session = argv[argv.index(session_option) + 1]
     logs = Path(os.environ["SEBLAND_FAKE_CHAT_LOG"])
     record = {"argv": argv, "stdin": prompt, "cwd": str(Path.cwd()), "pid": os.getpid()}
     (logs / f"{session}-{os.getpid()}.json").write_text(json.dumps(record))
     current = prompt.split("（这次的消息）\n")[-1]
+    if current.startswith("m7b commits "):
+        _, _, count, outcome = current.split()
+        make_commits(int(count))
+        if outcome == "fail":
+            print("M7b fixture failed after committing", file=sys.stderr)
+            return 1
+        if outcome == "hold":
+            current = "hold"
     sample = Path(os.environ["SEBLAND_FAKE_CHAT_SAMPLE"])
     for line in sample.read_text().splitlines():
         event = json.loads(line)
@@ -80,4 +100,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -53,11 +53,54 @@ def snapshot(cwd: Path) -> dict[str, tuple[str, str | None]]:
     return {path: (code, _hash(cwd / path)) for path, code in status(cwd).items()}
 
 
+def _run_head(cwd: Path) -> str | None:
+    result = _git(cwd, "rev-parse", "--verify", "--quiet", "HEAD^{commit}", allowed=(0, 1))
+    return result.stdout.decode().strip() or None
+
+
+def run_start(cwd: Path) -> dict | None:
+    repo = _git(cwd, "rev-parse", "--is-inside-work-tree", allowed=(0, 128))
+    if repo.returncode and b"not a git repository" not in repo.stderr:
+        raise GitError(repo.stderr.decode(errors="replace").strip() or "无法检查工作目录是否属于 Git 仓库")
+    if repo.stdout.strip() != b"true":
+        return None
+    ref = _git(cwd, "symbolic-ref", "--quiet", "HEAD", allowed=(0, 1))
+    branch = os.fsdecode(ref.stdout.rstrip(b"\n")).removeprefix("refs/heads/")
+    return {"branch": branch or None, "head_before": _run_head(cwd)}
+
+
+def _empty_tree(cwd: Path) -> str:
+    return _git(cwd, "hash-object", "-t", "tree", os.devnull).stdout.decode().strip()
+
+
+def run_end(cwd: Path, start: dict) -> tuple[dict | None, set[str]]:
+    before = start["head_before"]
+    after = _run_head(cwd)
+    if after is None:
+        if before is not None:
+            raise GitError("运行结束时 HEAD 不再指向提交")
+        return None, set()
+    changed = set()
+    commits = []
+    if before != after:
+        raw = _git(cwd, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "-z", "--relative",
+                   before or _empty_tree(cwd), after, "--", ".").stdout
+        changed = {os.fsdecode(path) for path in raw.split(b"\0") if path}
+        if before is not None:
+            raw = _git(cwd, "log", "-20", "-z", "--no-show-signature", "--encoding=UTF-8",
+                       "--format=%H%x00%s", f"{before}..{after}").stdout
+            fields = raw.decode("utf-8", errors="replace").split("\0")
+            commits = [{"sha": sha, "subject": subject} for sha, subject in zip(fields[::2], fields[1::2])]
+    if before is None:
+        return None, changed
+    return {**start, "head_after": after, "commits": commits}, changed
+
+
 def _head_diff(cwd: Path, changes: dict[str, str]) -> tuple[list[dict], tuple[str, ...]]:
     prefix = _git(cwd, "rev-parse", "--show-prefix").stdout.rstrip(b"\n")
     base = "HEAD"
     if _git(cwd, "rev-parse", "--verify", "HEAD", allowed=(0, 128)).returncode:
-        base = _git(cwd, "hash-object", "-t", "tree", os.devnull).stdout.decode().strip()
+        base = _empty_tree(cwd)
     args = ("diff", "--no-ext-diff", "--no-textconv")
     raw = _git(cwd, *args, "--numstat", "-z", base, "--", ".").stdout
     entries = iter(raw.split(b"\0"))
