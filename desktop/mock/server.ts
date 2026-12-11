@@ -5,11 +5,12 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { basename, extname, isAbsolute, resolve, sep } from 'node:path'
 import type {
-  Agent, AgentConfig, Diff, Event, EventData, EventType, Project, Run, Thread, ThreadMode, ThreadStatus,
+  Agent, AgentConfig, Delegation, Diff, Event, EventData, EventType, Project, Run, Thread, ThreadMode, ThreadStatus,
 } from '../src/lib/contracts.ts'
 import { activeRun } from '../src/lib/contracts.ts'
 import { AGENT_NAME, isTaskMessage } from '../src/lib/mentions.ts'
 import { body, fail, hash, hex, json, list, pace, sendError, string, timestamp, valueOf } from './common.ts'
+import { initialOrchestrator, mockOrchestrator, orchestratorConfig } from './orchestrator.ts'
 import { mockTasks } from './tasks.ts'
 
 function readArgs([command, ...args]: string[]) {
@@ -62,13 +63,20 @@ for (const name of ['claude', 'codex'] as const) {
   const read = name === 'claude'
   addAgent({ name, title: read ? 'Claude 架构师' : 'Codex 程序员', runtime: name,
     access: read ? 'read' : 'write', model: '', allowed_tools: [], extra_args: [], env_passthrough: [],
-    instructions: read ? '阅读项目并提出技术方案。' : '实现改动并说明验证结果。' })
+    confirm_write: true, instructions: read ? '阅读项目并提出技术方案。' : '实现改动并说明验证结果。' })
+}
+
+if (orchestratorConfig.ready) {
+  addAgent({ name: 'committer', title: 'Claude 提交示例', runtime: 'claude', access: 'write', model: '',
+    allowed_tools: ['Bash(git add:*)', 'Bash(git commit:*)'], extra_args: [], env_passthrough: [],
+    confirm_write: true, instructions: '按分派的指令改动示例项目并提交。' })
 }
 
 function addThread(project: Project, title: string, mode: ThreadMode) {
   const now = timestamp()
   const thread: Thread = { id: hex(4), project: project.id, title, mode, workdir: null,
-    branch: null, status: 'idle', created_at: now, updated_at: now, agents: Object.create(null) }
+    branch: null, status: 'idle', created_at: now, updated_at: now, agents: Object.create(null),
+    orchestrator: initialOrchestrator() }
   threads.set(thread.id, thread)
   logs.set(thread.id, { events: [], position: 0 })
   threadStreams.set(thread.id, new Set())
@@ -119,8 +127,8 @@ function threadRuns(thread: string) {
 }
 
 function updateStatus(thread: Thread) {
-  const status: ThreadStatus = threadRuns(thread.id).some((run) => activeRun(run.status)) ? 'running'
-    : tasks.waiting(thread.id) ? 'waiting' : 'idle'
+  const status: ThreadStatus = thread.orchestrator?.status === 'thinking' || threadRuns(thread.id).some((run) => activeRun(run.status))
+    ? 'running' : thread.orchestrator?.pending.length || tasks.waiting(thread.id) ? 'waiting' : 'idle'
   if (thread.status === status) return
   thread.status = status
   broadcast(globalStreams, 'thread.status', { thread: thread.id, project: thread.project, status })
@@ -145,7 +153,13 @@ function finishRun(run: Run, status: 'done' | 'stopped', data?: Extract<EventDat
   run.status = status
   run.ended_at = timestamp()
   run.denials = data?.denials ?? []
-  if (run.access === 'write' && run.workdir && (status === 'done' || run.changed_files.length)) {
+  if (run.git && status === 'done' && run.agent === 'committer' && run.origin === 'orchestrator') {
+    const sha = hex(20)
+    run.git.head_after = sha
+    run.git.commits.push({ sha, subject: '更新示例项目入口' })
+    fakeHeads.set(run.workdir!, sha)
+  }
+  if (run.access === 'write' && run.workdir && !run.git?.commits.length && (status === 'done' || run.changed_files.length)) {
     const worktreeChanges = changes.get(run.workdir) ?? new Set()
     for (const path of run.changed_files) worktreeChanges.add(path)
     changes.set(run.workdir, worktreeChanges)
@@ -153,10 +167,28 @@ function finishRun(run: Run, status: 'done' | 'stopped', data?: Extract<EventDat
   const duration = run.started_at ? (Date.parse(run.ended_at) - Date.parse(run.started_at)) / 1000 : 0
   emit(thread, 'run.status', {
     status, changed_files: run.changed_files, denials: run.denials, duration_s: duration,
+    ...(run.access === 'write' && { git: run.git }),
   }, run)
   updateStatus(thread)
   notify(thread, thread.title, `@${run.agent} ${status === 'done' ? '已完成' : '已停止'}`)
+  orchestrator.finishRun(thread, run)
   drain()
+}
+
+const mockInstructions = new Map<string, string>()
+const fakeHeads = new Map<string, string>()
+function runScript(run: Run, agent: Agent): ScriptEvent[] {
+  const instructions = mockInstructions.get(run.id)
+  mockInstructions.delete(run.id)
+  if (instructions === undefined) return script[agent.runtime]
+  const reply = `收到的指令：${instructions}\n\n${run.access === 'write' ? '已更新示例项目入口。' : '只读检查完成。'}`
+  const event = <T extends EventType>(type: T, data: EventData[T]) => ({ type, data }) as ScriptEvent
+  return [
+    ...(run.access === 'write' ? [event('file.change', { path: 'src/index.ts', kind: 'edit', outside: false })] : []),
+    event('message.agent', { text: reply, truncated: false }),
+    event('usage', { models: [], input_tokens: 310, output_tokens: 65 }),
+    event('run.status', { status: 'done', changed_files: [], denials: [], duration_s: 0 }),
+  ]
 }
 
 function startRun(run: Run, agent: Agent, thread: Thread) {
@@ -165,11 +197,17 @@ function startRun(run: Run, agent: Agent, thread: Thread) {
   run.new_session = run.session !== previous?.session
   run.status = 'running'
   run.started_at = timestamp()
+  if (run.access === 'write' && run.workdir) {
+    const project = projectOf(thread.project)
+    const branch = run.workdir === project.path ? project.base : thread.branch
+    const head = fakeHeads.get(run.workdir) ?? 'a24de751b16ca52aacaf59ee0aca4d0f9726353f'
+    run.git = { branch, head_before: head, head_after: head, commits: [] }
+  }
   thread.agents[run.agent] = { session: run.session, config_hash: agent.config_hash, stale: false }
   if (previous?.stale) emit(thread, 'notice', { level: 'info', text: `@${run.agent} 的配置变了，这次新开会话。` })
   const model = agent.model || (agent.runtime === 'codex' ? 'gpt-5' : 'claude-sonnet')
   emit(thread, 'run.status', { status: 'running', session: run.session, new_session: run.new_session, model }, run)
-  const entries = script[agent.runtime]
+  const entries = runScript(run, agent)
   let index = 0
   function step() {
     const event = entries[index++]
@@ -235,6 +273,36 @@ const serializedThread = (thread: Thread): Thread => ({
   ])),
 })
 
+function ensureWorkdir(thread: Thread) {
+  if (thread.workdir) return
+  const independent = thread.mode === 'worktree'
+  thread.workdir = independent ? `/example/sebland/worktrees/t-${thread.id}` : projectOf(thread.project).path
+  thread.branch = independent ? `sebland/t-${thread.id}` : null
+  emit(thread, 'thread.update', { workdir: thread.workdir })
+}
+
+function makeRun(thread: Thread, agent: Agent, delegation?: Delegation): Run {
+  ensureWorkdir(thread)
+  const workdir = delegation?.workdir === 'project' ? projectOf(thread.project).path : thread.workdir
+  const run: Run = { id: hex(6), thread: thread.id, agent: agent.name, runtime: agent.runtime, workdir,
+    access: delegation?.access ?? agent.access, origin: delegation ? 'orchestrator' : 'user', git: null,
+    status: 'queued', session: null, new_session: null, created_at: timestamp(),
+    started_at: null, ended_at: null, error: null, changed_files: [], denials: [], usage: null }
+  runs.set(run.id, run)
+  runAgents.set(run.id, agent)
+  if (delegation) mockInstructions.set(run.id, delegation.instructions)
+  return run
+}
+
+const orchestrator = mockOrchestrator({
+  agents, emit, updateStatus, notify, makeRun,
+  start(run, thread) {
+    emit(thread, 'run.status', { status: 'queued', origin: run.origin }, run)
+    updateStatus(thread)
+    drain()
+  },
+})
+
 route('GET', '/api/projects', ({ res }) => json(res, 200, { projects: [...projects.values()] }))
 route('POST', '/api/projects', async ({ req, res }) => {
   const data = await body(req)
@@ -260,10 +328,11 @@ route('PATCH', '/api/projects/:project', async ({ req, res, ids: [id] }) => {
 route('DELETE', '/api/projects/:project', ({ res, ids: [id] }) => {
   projectOf(id)
   const owned = [...threads.values()].filter((thread) => thread.project === id)
-  if (owned.some((thread) => threadRuns(thread.id).some((run) => activeRun(run.status)))) fail(409, '项目仍有未结束的运行。')
+  if (owned.some((thread) => thread.status === 'running')) fail(409, '项目仍有未结束的运行或中控正在处理。')
   for (const thread of owned) {
     for (const stream of threadStreams.get(thread.id)!) stream.end()
     for (const run of threadRuns(thread.id)) runs.delete(run.id)
+    orchestrator.remove(thread.id)
     threads.delete(thread.id)
     threadStreams.delete(thread.id)
     logs.delete(thread.id)
@@ -292,7 +361,7 @@ route('PATCH', '/api/threads/:thread', async ({ req, res, ids: [id] }) => {
   const mode = data.mode === undefined ? thread.mode : threadMode(data.mode)
   const update: EventData['thread.update'] = {}
   if (mode !== thread.mode) {
-    if (mode === 'project' || threadRuns(id).some((run) => activeRun(run.status))) fail(409, '当前不能切换会话模式。')
+    if (mode === 'project' || thread.status === 'running') fail(409, '当前不能切换会话模式。')
     update.mode = mode
     update.reset_agents = Object.keys(thread.agents)
     update.workdir = null
@@ -342,34 +411,39 @@ route('POST', '/api/threads/:thread/messages', async ({ req, res, ids: [id] }) =
     return
   }
   const targets = data.to === undefined ? [] : [...new Set(list(data.to, 'to'))]
-  if (!targets.length) fail(422, '请用 @ 选择 agent。')
   const recipients = targets.map((name) => agents.get(name) ??
     fail(422, `找不到 @${name}。可用 agent：${[...agents.keys()].map((key) => '@' + key).join('、') || '无'}。`))
-  if (!thread.workdir) {
-    const independent = thread.mode === 'worktree'
-    thread.workdir = independent ? `/example/sebland/worktrees/t-${id}` : project.path
-    thread.branch = independent ? `sebland/t-${id}` : null
-    emit(thread, 'thread.update', { workdir: thread.workdir })
+  if (thread.orchestrator && targets.length !== 1) {
+    const { cursor } = emit(thread, 'message.user', { text, targets, orchestrator: true })
+    orchestrator.message(thread, cursor)
+    json(res, 202, { cursor, runs: [], orchestrator: true })
+    return
   }
+  if (!targets.length) fail(422, '请用 @ 选择 agent。')
+  ensureWorkdir(thread)
   const { cursor } = emit(thread, 'message.user', { text, targets })
-  const queued = recipients.map((agent): Run => {
-    const run: Run = { id: hex(6), thread: id, agent: agent.name, runtime: agent.runtime, access: agent.access,
-      status: 'queued', session: null, new_session: null, workdir: thread.workdir, created_at: timestamp(),
-      started_at: null, ended_at: null, error: null, changed_files: [], denials: [], usage: null }
-    runs.set(run.id, run)
-    runAgents.set(run.id, agent)
-    emit(thread, 'run.status', { status: 'queued' }, run)
-    return run
-  })
+  const queued = recipients.map((agent) => makeRun(thread, agent))
+  for (const run of queued) emit(thread, 'run.status', { status: 'queued', origin: run.origin }, run)
   updateStatus(thread)
   json(res, 202, { cursor, runs: queued })
   drain()
+})
+route('GET', '/api/orchestrator', ({ res }) => json(res, 200, orchestratorConfig))
+route('POST', '/api/threads/:thread/orchestrator/requests/:request', async ({ req, res, ids: [id, request] }) => {
+  const data = await body(req)
+  json(res, 200, orchestrator.resolve(threadOf(id), request, data))
+})
+route('POST', '/api/threads/:thread/orchestrator/stop', ({ res, ids: [id] }) => {
+  const thread = threadOf(id)
+  orchestrator.stop(thread)
+  json(res, 200, serializedThread(thread))
 })
 route('GET', '/api/runs/:run', ({ res, ids: [id] }) => json(res, 200, valueOf(runs, id, '运行')))
 route('POST', '/api/runs/:run/stop', ({ res, ids: [id] }) => {
   const run = valueOf(runs, id, '运行')
   if (!activeRun(run.status)) fail(409, '这次运行已结束。')
   runAgents.delete(id)
+  mockInstructions.delete(id)
   finishRun(run, 'stopped')
   json(res, 202, run)
 })
@@ -408,7 +482,9 @@ function agentConfig(data: Record<string, unknown>): AgentConfig {
   if (!AGENT_NAME.test(name) || (runtime !== 'claude' && runtime !== 'codex') || (access !== 'read' && access !== 'write')) {
     fail(422, 'agent 名字、运行环境或权限不合法。')
   }
-  return { name, title, runtime, access, model: string(data.model, 'model', true),
+  const confirm = data.confirm_write
+  if (confirm !== undefined && typeof confirm !== 'boolean') fail(422, 'confirm_write 必须是布尔值。')
+  return { name, title, runtime, access, confirm_write: confirm ?? true, model: string(data.model, 'model', true),
     instructions: string(data.instructions, 'instructions', true),
     allowed_tools: list(data.allowed_tools, 'allowed_tools'), extra_args: list(data.extra_args, 'extra_args'),
     env_passthrough: list(data.env_passthrough, 'env_passthrough') }
@@ -504,6 +580,7 @@ server.listen(options.port, '127.0.0.1', () => {
 function stop() {
   endStreams()
   tasks.stopAll()
+  orchestrator.stopAll()
   for (const timer of timers.values()) clearTimeout(timer)
   server.close()
   server.closeAllConnections()

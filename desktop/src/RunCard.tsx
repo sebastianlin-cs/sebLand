@@ -9,7 +9,7 @@ import type { RunBlock } from './lib/timeline'
 import { ErrorLine } from './Dialogs'
 
 const count = new Intl.NumberFormat('zh-CN')
-const dollars = new Intl.NumberFormat('en-US', {
+export const dollars = new Intl.NumberFormat('en-US', {
   style: 'currency', currency: 'USD', maximumFractionDigits: 6,
 })
 
@@ -30,7 +30,7 @@ export function UsageList({ usage, total = false }: { usage: Usage; total?: bool
   )
 }
 
-function Markdown({ text }: { text: string }) {
+export function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
       <ReactMarkdown skipHtml remarkPlugins={[remarkGfm]} components={{
@@ -82,11 +82,11 @@ export function RunCard({ run, agent }: { run: RunBlock; agent?: Agent }) {
   }
 
   return (
-    <article className="run" id={`run-${run.key}`}>
+    <article className="run" id={`run-${run.key}`} tabIndex={-1}>
       <header className="run-header">
         <span className="avatar" aria-hidden="true">{run.agent.slice(0, 1).toUpperCase()}</span>
         <div className="run-identity"><strong>{agent?.title || '@' + run.agent}</strong>
-          <small>{agent ? '@' + run.agent : ''}{run.model && `${agent ? ' · ' : ''}${run.model}`}</small></div>
+          <small>{[agent && '@' + run.agent, run.model, run.origin === 'orchestrator' && '中控分派'].filter(Boolean).join(' · ')}</small></div>
         <span className={`state state-${run.status}`}><i aria-hidden="true" />{runLabels[run.status]}</span>
         {activeRun(run.status) && <button className="quiet" disabled={stopping} onClick={() => void stop()}>
           {stopping ? '正在停止…' : '停止'}
@@ -121,6 +121,12 @@ export function RunCard({ run, agent }: { run: RunBlock; agent?: Agent }) {
           {otherFiles.map((path) => <li key={path}><code>{path}</code></li>)}
         </ul>
       </details>}
+      {!!run.git?.commits.length && <section className="run-commits" aria-label="Git 提交">
+        <h3>提交 <code>{run.git.branch ?? '分离 HEAD'}</code></h3>
+        <ul className="file-list">
+          {run.git.commits.map(({ sha, subject }) => <li key={sha}><code title={sha}>{sha.slice(0, 7)}</code><span>{subject}</span></li>)}
+        </ul>
+      </section>}
       {(run.reply || run.usage) && <footer className="run-footer">
         {run.usage && <UsageList usage={run.usage} />}
         {run.reply && <button className="quiet" title={run.reply.truncated ? '服务提供的回复已截断' : undefined}

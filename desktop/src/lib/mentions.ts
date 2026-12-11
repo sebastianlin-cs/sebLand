@@ -1,3 +1,5 @@
+import type { OrchestratorConfig } from './contracts'
+
 export const AGENT_NAME = /^[a-z][a-z0-9-]{0,31}$/
 export const isTaskMessage = (text: string) => /^\/task(?:\s|$)/.test(text)
 
@@ -31,10 +33,27 @@ export function backspaceMention(draft: Draft, caret: number): Draft | undefined
   if (mention) return editDraft(draft, { ...mention, inserted: '' })
 }
 
-export function messagePayload(draft: Draft, recipient: string) {
+export function orchestratorHint(targets: readonly string[]) {
+  return targets.length ? `交给中控（提示：${targets.map((name) => '@' + name).join('、')}）` : '交给中控'
+}
+
+type RoutingConfig = Pick<OrchestratorConfig, 'enabled' | 'ready' | 'problem'>
+type MessageRoute = { kind: 'agent' | 'default' | 'unaddressed' | 'orchestrator'; to: string[]; label: string; problem?: string }
+
+export function routeMessage(selected: readonly string[], recipient: string, orchestrator?: RoutingConfig | null): MessageRoute {
+  const to = [...new Set(selected)]
+  if (orchestrator?.enabled && to.length !== 1) {
+    return { kind: 'orchestrator', to, label: orchestratorHint(to),
+      problem: orchestrator.ready ? undefined : orchestrator.problem ?? undefined }
+  }
+  if (to.length) return { kind: 'agent', to, label: `收件人　${to.map((name) => '@' + name).join('、')}` }
+  if (recipient) return { kind: 'default', to: [recipient], label: '收件人' }
+  return { kind: 'unaddressed', to, label: '输入 @ 选择 agent' }
+}
+
+export function messagePayload(draft: Draft, recipient: string, orchestrator?: RoutingConfig | null) {
   if (isTaskMessage(draft.text)) return { text: draft.text }
-  const targets = [...new Set(draft.mentions.map(({ name }) => name))]
-  return { text: draft.text, to: targets.length ? targets : recipient ? [recipient] : [] }
+  return { text: draft.text, to: routeMessage(draft.mentions.map(({ name }) => name), recipient, orchestrator).to }
 }
 
 export function textareaEdit(text: string, value: string, caret: number, selection?: TextRange): TextEdit {

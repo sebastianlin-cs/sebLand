@@ -1,23 +1,25 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { api, ApiError, authorized, displayError } from './lib/api'
+import { api, ApiError, authorized, displayError, getOrchestrator } from './lib/api'
 import { threadLabels } from './lib/contracts'
-import type { Agent, NotificationFrame, Project, Thread, ThreadStateFrame, ThreadStatus } from './lib/contracts'
+import type { Agent, NotificationFrame, OrchestratorConfig, Project, Thread, ThreadStateFrame, ThreadStatus } from './lib/contracts'
 import { followStream } from './lib/sse'
+import { orchestratorHint } from './lib/mentions'
 import { timeline } from './lib/timeline'
 import { AgentManager, Dialog, ErrorLine, ProjectSettings, ThreadSettings } from './Dialogs'
 import { Composer } from './Composer'
 import { RunCard } from './RunCard'
 import { TaskCard } from './TaskCard'
 import { Inspector } from './Inspector'
+import { DelegationCard, OrchestratorReply, OrchestratorThinking, RequestCard } from './OrchestratorCards'
 import { useThreadFeed } from './useThreadFeed'
 
 type View = { project: string; thread: string | null }
 type Overlay = 'add' | 'new' | 'project' | 'agents' | null
 
-function Workbench({ project, thread, agents, update, globallyDisconnected, toggleSidebar }: {
+function Workbench({ project, thread, agents, orchestrator, update, globallyDisconnected, toggleSidebar }: {
   project: Project; thread: Thread; agents: Agent[]; update(thread: Thread): void
-  globallyDisconnected: boolean; toggleSidebar(): void
+  orchestrator: OrchestratorConfig | null; globallyDisconnected: boolean; toggleSidebar(): void
 }) {
   const [settings, setSettings] = useState(false)
   const [inspector, setInspector] = useState(() => window.innerWidth >= 1100)
@@ -26,6 +28,7 @@ function Workbench({ project, thread, agents, update, globallyDisconnected, togg
   const sync = async () => update(await api<Thread>(`/threads/${thread.id}`))
   const feed = useThreadFeed(thread.id, sync)
   const transcript = useMemo(() => timeline(feed.events), [feed.events])
+  const thinking = (transcript.orchestratorStatus?.status ?? thread.orchestrator?.status) === 'thinking'
 
   useLayoutEffect(() => {
     const element = scroll.current
@@ -57,16 +60,26 @@ function Workbench({ project, thread, agents, update, globallyDisconnected, togg
             {!feed.loading && !transcript.entries.length && (feed.error
               ? <button onClick={feed.retry}>重新读取对话</button>
               : <div className="conversation-empty"><h2>开始对话</h2>
-                  <p>输入 <code>@</code>，选择 Codex 实现改动，或选择 Claude 讨论方案。</p>
+                  {orchestrator?.enabled ? <p>直接发消息给中控，或输入 <code>@</code> 选择 agent。</p>
+                    : <p>输入 <code>@</code>，选择 Codex 实现改动，或选择 Claude 讨论方案。</p>}
                   <p>用 <code>/task</code> 发起需要独立验收的任务。</p>
                 </div>)}
             {transcript.entries.map((entry) => {
               switch (entry.kind) {
                 case 'user':
-                  return <div className="user-message" key={entry.key}>
-                    <small>你{!!entry.targets?.length && ` · 发给 ${entry.targets.map((name) => `@${name}`).join('、')}`}</small>
+                  return <div className="user-message" key={entry.key} id={`m${entry.key}`} tabIndex={-1}>
+                    <small>你{entry.orchestrator ? ` · ${orchestratorHint(entry.targets ?? [])}`
+                      : !!entry.targets?.length && ` · 发给 ${entry.targets.map((name) => `@${name}`).join('、')}`}</small>
                     <p>{entry.text}</p>
                   </div>
+                case 'orchestrator':
+                  return <OrchestratorReply key={entry.key} text={entry.text} truncated={entry.truncated} />
+                case 'orchestrator-error':
+                  return <ErrorLine key={entry.key}>{entry.text}</ErrorLine>
+                case 'delegation':
+                  return <DelegationCard key={entry.key} entry={entry} />
+                case 'request':
+                  return <RequestCard key={entry.key} entry={entry} thread={thread.id} />
                 case 'run':
                   return <RunCard key={entry.key} run={entry} agent={agents.find((agent) => agent.name === entry.agent)} />
                 case 'notice':
@@ -76,9 +89,12 @@ function Workbench({ project, thread, agents, update, globallyDisconnected, togg
                     load={() => feed.loadTask(entry.id)} update={feed.acceptTask} loadError={feed.taskErrors[entry.id]} />
               }
             })}
+            {!transcript.orchestratorStatus && <ErrorLine>{thread.orchestrator?.error ?? undefined}</ErrorLine>}
+            {thinking && <OrchestratorThinking key={transcript.orchestratorStatus?.key} thread={thread.id} update={update} />}
           </div>
         </div>
-        <Composer thread={thread.id} agents={agents} lastAgent={transcript.lastAgent} models={transcript.models} />
+        <Composer thread={thread.id} agents={agents} lastAgent={transcript.lastAgent} models={transcript.models}
+          orchestrator={orchestrator} />
       </main>
       {inspector && <Inspector thread={thread} runs={transcript.runs} close={() => setInspector(false)} />}
       {settings && <ThreadSettings thread={thread} agents={agents} saved={update} close={() => setSettings(false)} />}
@@ -90,6 +106,7 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [threads, setThreads] = useState<Thread[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
+  const [orchestrator, setOrchestrator] = useState<OrchestratorConfig | null>(null)
   const [statuses, setStatuses] = useState<Record<string, ThreadStatus>>({})
   const [open, setOpen] = useState<string[]>([])
   const [view, setView] = useState<View | null>(null)
@@ -114,13 +131,18 @@ export function App() {
       setLoading(true)
       setError('')
       try {
-        const [{ projects }, { agents }] = await Promise.all([
+        const [{ projects }, { agents }, config] = await Promise.all([
           get<{ projects: Project[] }>('/projects'), get<{ agents: Agent[] }>('/agents'),
+          getOrchestrator(signal).catch((failure: unknown) => {
+            if (failure instanceof ApiError && failure.status === 404) return null
+            throw failure
+          }),
         ])
         const lists = await Promise.all(projects.map(({ id }) => get<{ threads: Thread[] }>(`/projects/${id}/threads`)))
         if (signal.aborted) return
         setProjects(projects)
         setAgents(agents)
+        setOrchestrator(config)
         setThreads(lists.flatMap((result) => result.threads))
         if (projects[0]) {
           setOpen([projects[0].id])
@@ -281,7 +303,7 @@ export function App() {
           </span>
         </footer>
       </aside>
-      {thread && project ? <Workbench key={thread.id} project={project} thread={thread} agents={agents}
+      {thread && project ? <Workbench key={thread.id} project={project} thread={thread} agents={agents} orchestrator={orchestrator}
         update={replaceThread} globallyDisconnected={disconnected} toggleSidebar={toggleSidebar} />
         : <main className="no-thread">
             <button className="quiet sidebar-toggle" onClick={toggleSidebar}>项目</button>
@@ -304,7 +326,7 @@ export function App() {
         </Dialog>}
       {overlay === 'project' && project && <ProjectSettings project={project} close={() => setOverlay(null)}
         saved={(next) => setProjects((items) => items.map((item) => item.id === next.id ? next : item))} />}
-      {overlay === 'agents' && <AgentManager agents={agents} update={updateAgents} close={() => setOverlay(null)} />}
+      {overlay === 'agents' && <AgentManager agents={agents} showConfirmWrite={!!orchestrator?.enabled} update={updateAgents} close={() => setOverlay(null)} />}
     </div>
   )
 }

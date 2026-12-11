@@ -88,7 +88,8 @@ export function useThreadFeed(id: string, refreshThread: () => Promise<void>) {
           register(event)
           setEvents((current) => [...current, event])
           if (event.type === 'task.created') void loadTask(event.data.task)
-          if (event.type === 'thread.update' || (event.type === 'run.status' && event.data.status === 'running')) {
+          if (event.type === 'thread.update' || event.type === 'orchestrator.usage' || event.type === 'orchestrator.status'
+            || (event.type === 'run.status' && event.data.status === 'running')) {
             void refresh.current().catch((error: unknown) => { if (!signal.aborted) setError(displayError(error)) })
           }
         },
