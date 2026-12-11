@@ -41,6 +41,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 桌面客户端 | Electron 桌面壳 + React/Vite 界面（TypeScript）+ Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
 | 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；中控启用前 @ 多个 agent 时并行，启用后交给中控安排；sebland 不自动提交，提交、合并由你操作或交给你指定的 agent | 用户已确认（2026-12-09；2026-12-10 补充） |
 | 中控 | 用 DeepSeek 的 `deepseek-v4-pro`；M7 完成前不启用，没有 @ 的消息发给上一个回复的 agent。启用后的消息分配、信息传递、提交与合并、读文件规则见 `docs/client.md` 第 2 节 | 用户已确认（2026-12-10） |
+| 中控的实现 | 不常驻：交给中控的消息、它分派的运行结束、你取消卡片或回答提问时，后台起 `sebland _orchestrate` 处理一轮后退出；工具为 `delegate`、`run_status`、`ask_user`；停止只停中控；花费按峰时价估算，每个会话默认上限 1 美元；DeepSeek 适配器只用标准库。详见 `docs/client.md` v0.8 第 8 节 | 待用户定稿（M7a、M7c 卡） |
+| 交给 agent 提交与合并 | 可写的 Claude agent 加上 git 规则才能提交、合并，Codex 不能；可写运行记下分支、前后 HEAD 和新增的提交（`Run.git`），以它判断成败；worktree 会话的合并由中控在项目目录里另起运行。详见 `docs/client.md` v0.8 第 7.1 节 | 待用户定稿（M7b 卡） |
 | agent 的个人设置 | 对话中的 agent 沿用本机 CLI 的个人设置（Claude 的设置、插件和 MCP；Codex 的 `config.toml`），agent 之间的差别只靠每次运行叠加的参数。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-09） |
 | Codex 的对话运行 | 对话中的 Codex agent 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-09） |
 | @ 调用 agent | 对话中从输入框弹出的 @ 列表里选中 agent 才算调用，直接打出来的 `@名字` 只是普通文字。详见 `docs/client.md` 第 6.1 节 | 用户已确认（2026-12-10） |
@@ -95,6 +97,13 @@ sebLand/
       claude.py           # Claude 对话命令与 stream-json 映射
       codex.py            # Codex App Server 握手、事件映射、取消和后代清理
       watch.py            # 推送流对事件、运行和关联任务的增量检查
+    orchestrator/         # 中控（M7，docs/client.md 第 8 节）
+      provider.py         # LLMProvider 协议、Completion、用量与金额、ProviderError
+      deepseek.py         # DeepSeek 适配器：标准库 HTTP、SSE 解析、重试、读 key
+      wake.py             # 唤醒：后台启动 sebland _orchestrate，只依赖 background
+      loop.py             # 中控进程的一轮：锁、新内容、调用模型、历史、状态、修复
+      tools.py            # delegate、run_status、ask_user 的定义、校验和执行
+      prompt.py           # 系统提示和每轮的输入
     paths.py              # SEBLAND_HOME 与各种路径
     config.py             # 读 config.toml（tomllib），带默认值
     ids.py                # 任务编号分配
@@ -124,6 +133,8 @@ sebLand/
 流水线依赖方向为 `cli / serve → taskops → runner → adapters / gitops / verify → state / taskfile / events / lock → paths / config`。`state.py` 不依赖 adapters。
 
 HTTP 通过 `serve → chat.service` 操作会话，`cli` 的后台子命令进入 `chat.runner`。这两个对话模块共用 `chat.store`、`chat.agents`、`chat.git`，`chat.runner` 用 `chat.context` 组装输入，按 runtime 调用 `chat.claude` 或 `chat.codex`，统一保存会话游标、结果和终态。两种运行时共用 `chat.context` 的工具数据长度限制。对话和流水线共用 `gitops`、`background`、进程清理和环境变量白名单。`serve` 的两条推送流用 `chat.watch` 只读新增的事件、还没结束的运行和关联任务的状态，不重读全部历史。
+
+中控（M7）：`chat.service` 把交给中控的消息、卡片的处理交给 `orchestrator.wake`；`chat.runner` 在中控分派的运行写完终态后也调用它。`orchestrator.wake` 只依赖 `background` 和 `paths`，不引入循环依赖。`cli` 的后台子命令 `_orchestrate` 进入 `orchestrator.loop`，它用 `orchestrator.deepseek` 调模型，用 `orchestrator.tools` 经 `chat.store`、`chat.context`、`chat.runner` 建运行和卡片。`orchestrator` 不依赖 `serve`。
 
 ## 5. 数据与文件
 
@@ -819,4 +830,4 @@ auto_commit = true
 2. 第一轮用哪个真实仓库试跑。
 3. 手机接续的外网访问方式：随手机接续一起延后。
 4. 是否需要统计每次运行的成本和 token（Claude 的 JSON 输出带有费用信息，〔实测〕后决定）。
-5. 中控用哪家的模型 API：已定（2026-12-10），DeepSeek 的 `deepseek-v4-pro`，见 `docs/client.md` 第 8.3 节。
+5. 中控用哪家的模型 API：已定（2026-12-10），DeepSeek 的 `deepseek-v4-pro`，见 `docs/client.md` 第 8.6 节。
