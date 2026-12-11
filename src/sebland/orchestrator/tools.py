@@ -8,8 +8,9 @@ from pathlib import Path
 from sebland.background import BackgroundStartError
 from sebland.chat import runner
 from sebland.chat.agents import Agents
-from sebland.chat.context import REPLY_LIMIT, orchestrated_prompt
+from sebland.chat.context import extract_handoff, orchestrated_prompt, read_reply
 from sebland.chat.store import ACTIVE, Problem, Store, append, event_size, events, locked, read_json, write_json
+from sebland.orchestrator.prompt import omit_reply_from_error
 from sebland.orchestrator.provider import ToolCall
 from sebland.paths import Paths
 from sebland.state import now_iso
@@ -223,16 +224,16 @@ class Tools:
         except FileNotFoundError:
             raise Problem(422, f"这个会话中没有运行 {rid}") from None
         result = {"run": rid, **{field: run[field] for field in ("agent", "status", "changed_files", "git")}}
-        if run.get("error") is not None:
-            result["error"] = run["error"]
+        reply = ""
         if run["status"] in ACTIVE:
             result["note"] = "运行结束时 sebland 会通知你，不用再查"
         else:
-            try:
-                with (path / "reply.md").open(encoding="utf-8", newline="") as stream:
-                    result["reply"] = stream.read(REPLY_LIMIT)
-            except FileNotFoundError:
-                pass
+            if run["status"] != "stopped":
+                reply = read_reply(path) or ""
+            result["reply_chars"] = len(reply)
+            result["handoff"] = extract_handoff(reply) if run["origin"] == "orchestrator" else None
+        if run.get("error") is not None:
+            result["error"] = omit_reply_from_error(run["error"], reply)
         return result
 
     def _create_run(self, info: dict, agent: dict, details: dict, prompt: str) -> tuple[Path, dict]:

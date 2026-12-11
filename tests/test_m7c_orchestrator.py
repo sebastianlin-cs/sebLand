@@ -13,6 +13,7 @@ import pytest
 from fakes.fake_deepseek import (
     Error, Stream, done_frame, fake_deepseek, finish_frame, reasoning_frame, text_frame, token_usage, tool_frames,
 )
+from sebland.chat.context import HANDOFF_REQUIREMENT
 from sebland.chat.store import events, read_json
 from sebland.orchestrator.loop import COST_LIMIT, INTERRUPTED_TOOL, UNEXPECTED_EXIT, turn_active, view_state
 from sebland.orchestrator.provider import ToolCall
@@ -176,7 +177,8 @@ def test_review_implement_and_summarize(http, chat_cli, codex_app_server, orches
         for previous, current in zip(messages, messages[1:]):
             assert current[:len(previous)] == previous
         quoted = (thread / "runs" / claude["id"] / "reply.md").read_text().splitlines()[0]
-        assert f"> {quoted}" in model_input(fake.requests[2])
+        assert quoted not in model_input(fake.requests[2])
+        assert "交接：（没有写交接）" in model_input(fake.requests[2])
 
 
 def test_cards_revalidation_edit_cancel_and_answer(http, chat_cli, orchestrator, git_repo):
@@ -199,7 +201,8 @@ def test_cards_revalidation_edit_cancel_and_answer(http, chat_cli, orchestrator,
         http.call("/api/agents/writer", "PUT", agent("writer", access="write"))
         run = resolve(http, url, todo, {"action": "edit", "instructions": "改过的指令"})["run"]
         http.run(run["id"], "done")
-        assert (thread_path(url) / "runs" / run["id"] / "prompt.md").read_text().endswith("改过的指令")
+        prompt = (thread_path(url) / "runs" / run["id"] / "prompt.md").read_text()
+        assert prompt == f"（中控的指令）\n改过的指令\n\n{HANDOFF_REQUIREMENT}"
         wait_idle(http, url, 2)
         resolve(http, url, todo, {"action": "run"}, 409)
         resolve(http, url, "q1", {"answer": "不存在"}, 404)
@@ -364,7 +367,8 @@ def test_auth_incomplete_retry_and_length(http, orchestrator, git_repo, monkeypa
         assert fake.requests[1].body == fake.requests[2].body
         send(http, url, "模拟输出截断")
         state = wait_idle(http, url, 3)
-        assert state["error"] == "中控的输出超过了 max_tokens" and state["pending"] == []
+        assert state["error"] == "中控的输出超过了 max_tokens。再发一条消息可以让它继续"
+        assert state["pending"] == []
         assert not list((thread / "runs").glob("*"))
         assert not any(row.get("tool_calls") or row.get("content") == "截断的回复" for row in transcript(thread))
         calls = [json.loads(line) for line in (thread / "orchestrator" / "calls.jsonl").read_text().splitlines()]
@@ -463,7 +467,7 @@ def test_call_limit(http, orchestrator, git_repo):
         assert sum(row["role"] == "tool" for row in transcript(thread_path(url))) == 20
 
 
-def test_system_capabilities_quoted_reply_and_notifications(http, chat_cli, orchestrator, git_repo):
+def test_system_capabilities_reply_count_and_notifications(http, chat_cli, orchestrator, git_repo):
     project, _ = http.project(git_repo)
     url = http.thread(project)
     http.call("/api/agents")
@@ -494,8 +498,8 @@ def test_system_capabilities_quoted_reply_and_notifications(http, chat_cli, orch
         assert "@claude" in system and "能提交，能合并" in system
         assert "@codex" in system and "不能提交，不能合并" in system
         text = model_input(fake.requests[0])
-        assert f"[@claude 的回复，运行 {rid}]\n> " + "甲" * 4000 in text
-        assert "\n> （已截断，用 attach 可以把全文附给 agent）" in text
+        assert f"[@claude 的回复，运行 {rid}：4500 字，中控不读正文]" in text
+        assert "甲" * 100 not in text
 
 
 def test_no_key_readiness_explains_setup(http, orchestrator, monkeypatch, tmp_path):

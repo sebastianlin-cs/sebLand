@@ -10,6 +10,15 @@ import time
 from pathlib import Path
 
 
+M7E_REPORT = "\n\n".join(
+    f"第 {index:03d} 节：记录一轮资料归档的证据。首先保留原始记录，并核对来源和日期；"
+    f"随后对照第 {index + 1:03d} 轮的结果，标记需要复查的差异。复查时记录原始位置、负责人员和修改原因，"
+    f"将第 {index:03d} 轮的记录交给另一位整理人员复核。"
+    for index in range(1, 131)
+)
+M7E_HANDOFF = "调研报告已完成，见本次回复。下一步：交给 @codex 整理"
+
+
 def emit(record):
     print(json.dumps(record, ensure_ascii=False), flush=True)
 
@@ -51,6 +60,8 @@ def main():
         if event["type"] == "result" and current.startswith("long"):
             event["result"] = "甲" * 4500
             event["permission_denials"] = [{"tool_use_id": "denied", "tool_name": "Bash", "tool_input": {"command": "false"}}]
+        if event["type"] == "result" and current.startswith(("hold m7e report", "m7e direct report")):
+            event["result"] = f"{M7E_REPORT}\n\n【交接】{M7E_HANDOFF}"
         emit(event)
         if event["type"] == "system" and event.get("subtype") == "init":
             if current.startswith("hold"):

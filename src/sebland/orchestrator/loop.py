@@ -332,7 +332,9 @@ class Orchestrator:
                          request_id=completion.request_id, finish_reason=completion.finish_reason)
             self.signal.check()
             if completion.finish_reason == "length":
-                return "中控的输出超过了 max_tokens"
+                reasoning = completion.usage.reasoning_tokens
+                detail = f"（其中思考 {reasoning} 个 token）" if reasoning else ""
+                return f"中控的输出超过了 max_tokens{detail}。再发一条消息可以让它继续"
             with locked(self.thread_lock):
                 if read_state(self.thread)["status"] == "stopped":
                     raise StopRequested

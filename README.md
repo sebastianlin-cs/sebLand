@@ -136,7 +136,7 @@ uv run sebland serve
 
 桌面开发联调使用 `SEBLAND_DESKTOP_BACKEND` 指向当前 checkout 的 `.venv/bin/sebland`，再从桌面目录运行 `npm run dev`。
 
-### 中控（M7，开发中）
+### 中控（M7）
 
 在 `~/.sebland/config.toml` 的 `[orchestrator]` 中将 `provider` 设为 `"deepseek"` 即可启用中控。以下为默认值。
 
@@ -163,6 +163,8 @@ security add-generic-password -a deepseek -s sebland-deepseek -w
 ```
 
 启动本地服务后，可用 `GET /api/orchestrator` 查看中控是否就绪。中控启用时，发送消息只选一个 agent 会直接发给它，没选或选了两个及以上会交给中控。中控可以按顺序分派 agent、附上前一轮的回复，并用卡片等待你确认可写运行或回答问题。
+
+中控分派的运行中，agent 会在回复末尾写一段「【交接】」。中控根据这段交接和运行状态安排下一步，通过运行编号或文件路径把产物交给下一个 agent。已有会话的历史可能含有旧格式的输入，建议新开会话。
 
 点「停止中控」会停止模型调用并取消待处理卡片，已分派的 agent 运行会继续。再发一条交给中控的消息即可恢复处理。中控按配置的单价估算费用，超时、流中断和手动停止时也会估算用量。每次调用前检查会话费用，达到 `max_cost_usd_per_thread` 后等待你提高上限并再次发消息。设为 `0` 表示不限，实际费用最多可能超出上限一次调用的金额。
 

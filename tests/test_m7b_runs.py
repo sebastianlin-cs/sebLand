@@ -9,7 +9,7 @@ import pytest
 
 from sebland.chat import git as chat_git
 from sebland.chat.agents import Agents
-from sebland.chat.context import PROMPT_LIMIT, compose, orchestrated_prompt, resolve_attachment
+from sebland.chat.context import HANDOFF_REQUIREMENT, PROMPT_LIMIT, compose, orchestrated_prompt, resolve_attachment
 from sebland.chat.runner import ChatRun, launch
 from sebland.chat.store import Problem, Store, append, events, locked, read_json, write_json
 from sebland.config import load_config
@@ -254,6 +254,7 @@ def test_attachments_format_truncation_and_validation(http, git_repo, dispatch):
         f"（中控的指令）\n请实现\n\n（附件 1：@claude 的回复，运行 {run['id']}）\n{reply}\n"
         f"（这个运行改动的文件：src/counter.py、tests/test_counter.py；提交：{'1' * 40} 递增计数器）"
         f"\n\n（附件 2：你的消息 {message}）\n{original}"
+        f"\n\n{HANDOFF_REQUIREMENT}"
     )
     assert orchestrated_prompt(thread, "请实现", [run["id"], message]) == expected
     for ref, reason in [("m99999999", "不存在"), ("m" + "9" * 5000, "不存在"),
@@ -270,6 +271,7 @@ def test_attachments_format_truncation_and_validation(http, git_repo, dispatch):
     output = orchestrated_prompt(thread, instructions, [run["id"], message])
     assert len(output) == PROMPT_LIMIT and output.startswith(f"（中控的指令）\n{instructions}")
     assert f"runs/{run['id']}/reply.md" in output and f"events.jsonl 中的消息 {message}" in output
+    assert output.endswith(HANDOFF_REQUIREMENT)
     extra = "消息" * 11_000
     big_message = "m" + append(thread, "message.user", text=extra, targets=[])
     output = orchestrated_prompt(thread, instructions, [message, big_message])

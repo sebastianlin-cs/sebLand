@@ -12,6 +12,31 @@ REPLY_LIMIT = 4000
 PROMPT_LIMIT = 20_000
 HISTORY = "（这个对话里你还没看过的内容，按时间顺序）\n"
 CURRENT = "（这次的消息）\n"
+HANDOFF_REQUIREMENT = """（交接要求）
+回复的最后单独写一段交接：第一行写「【交接】」，后面用一两句话告诉中控这一步的产物是什么、在哪里（写进了文件的给出路径，只在回复里的写「见本次回复」），以及下一步需要谁做什么。只写流程，不写内容细节。中控只看得到这一段，你的回复全文会由 sebland 原样附给下一个 agent。"""
+HANDOFF_LIMIT = 500
+_HANDOFF_MARKER = re.compile(r"^[#*>\s]*【交接】[*\s]*")
+_HANDOFF_TRUNCATED = "\n（交接过长，已截断）"
+
+
+def extract_handoff(reply: str) -> str | None:
+    lines = reply.splitlines(keepends=True)
+    for index in range(len(lines) - 1, -1, -1):
+        marker = _HANDOFF_MARKER.match(lines[index])
+        if marker is None:
+            continue
+        handoff = (lines[index][marker.end():] + "".join(lines[index + 1:])).strip()
+        if len(handoff) > HANDOFF_LIMIT:
+            return handoff[:HANDOFF_LIMIT - len(_HANDOFF_TRUNCATED)] + _HANDOFF_TRUNCATED
+        return handoff or None
+    return None
+
+
+def read_reply(run: Path) -> str | None:
+    try:
+        return (run / "reply.md").read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return None
 
 
 def bound_tool_value(value):
@@ -88,11 +113,7 @@ def resolve_attachment(thread: Path, ref: str) -> dict:
         raise Problem(422, f"附件 {ref} 指向的运行不属于这个会话") from None
     if run["status"] in ACTIVE:
         raise Problem(422, f"附件 {ref} 指向的运行还没结束")
-    try:
-        reply = (path / "reply.md").read_bytes().decode("utf-8")
-    except FileNotFoundError:
-        reply = None
-    return {"kind": "run", "ref": ref, "text": reply, "run": run}
+    return {"kind": "run", "ref": ref, "text": read_reply(path), "run": run}
 
 
 def _attachment_text(number: int, attachment: dict) -> tuple[str, str]:
@@ -128,10 +149,12 @@ def orchestrated_prompt(thread: Path, instructions: str, attach: list[str]) -> s
         _attachment_text(number, resolve_attachment(thread, ref))
         for number, ref in enumerate(attach, 1)
     ]
-    if len(prompt) + sum(len(text) for text, _ in attachments) <= PROMPT_LIMIT:
-        return prompt + "".join(text for text, _ in attachments)
+    suffix = "\n\n" + HANDOFF_REQUIREMENT
+    limit = PROMPT_LIMIT - len(suffix)
+    if len(prompt) + sum(len(text) for text, _ in attachments) <= limit:
+        return prompt + "".join(text for text, _ in attachments) + suffix
     for index, (text, _) in enumerate(attachments):
-        remaining = PROMPT_LIMIT - len(prompt)
+        remaining = limit - len(prompt)
         if len(text) + len(_truncation(attachments[index + 1:])) <= remaining:
             prompt += text
             continue
@@ -139,4 +162,4 @@ def orchestrated_prompt(thread: Path, instructions: str, attach: list[str]) -> s
         if len(note) <= remaining:
             prompt += text[:remaining - len(note)] + note
         break
-    return prompt
+    return prompt + suffix
