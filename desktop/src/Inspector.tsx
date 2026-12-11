@@ -6,7 +6,7 @@ import { activeRun, runLabels } from './lib/contracts'
 import { totalUsage } from './lib/timeline'
 import type { RunBlock } from './lib/timeline'
 import { ErrorLine } from './Dialogs'
-import { UsageList } from './RunCard'
+import { dollars, UsageList } from './RunCard'
 
 export function Inspector({ thread, runs, close }: { thread: Thread; runs: RunBlock[]; close(): void }) {
   const [tab, setTab] = useState<'diff' | 'runs' | 'usage'>('diff')
@@ -124,11 +124,14 @@ export function Inspector({ thread, runs, close }: { thread: Thread; runs: RunBl
             {[...runs].reverse().map((run) => <li key={run.key}>
               <button className="quiet" onClick={() => document.getElementById(`run-${run.key}`)?.scrollIntoView({ block: 'center' })}>
                 <strong>@{run.agent}</strong> <span className={`state state-${run.status}`}>{runLabels[run.status]}</span>
-                <small>{run.model || run.key}</small></button>
+                <small>{run.model || run.key}{run.origin === 'orchestrator' && ' · 中控分派'}</small></button>
             </li>)}
           </ul> : <p className="muted">还没有运行。</p>}
         </>}
         {tab === 'usage' && <><h3>用量合计</h3>
+          {thread.orchestrator && <dl className="usage total orchestrator-cost">
+            <div><dt>中控 <small>（按峰时价估算）</small></dt><dd>{dollars.format(thread.orchestrator.cost_usd)}</dd></div>
+          </dl>}
           {runs.some((run) => run.usage) ? <UsageList usage={totalUsage(runs)} total /> : <p className="muted">还没有用量记录。</p>}
         </>}
       </div>

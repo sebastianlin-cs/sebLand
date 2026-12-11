@@ -21,6 +21,7 @@ export interface Thread {
   created_at: string
   updated_at: string
   agents: Record<string, { session: string; config_hash: string; stale: boolean }>
+  orchestrator: Orchestrator | null
 }
 
 export interface AgentConfig {
@@ -32,6 +33,7 @@ export interface AgentConfig {
   allowed_tools: string[]
   extra_args: string[]
   env_passthrough: string[]
+  confirm_write: boolean
   instructions: string
 }
 
@@ -40,6 +42,56 @@ export interface Agent extends AgentConfig {
   config_hash: string
 }
 
+export type OrchestratorStatus = 'idle' | 'thinking' | 'stopped'
+export interface Orchestrator {
+  status: OrchestratorStatus
+  error: string | null
+  pending: Request[]
+  cost_usd: number
+}
+
+export interface OrchestratorConfig {
+  enabled: boolean
+  provider: string | null
+  model: string | null
+  ready: boolean
+  problem: string | null
+  max_cost_usd_per_thread: number
+}
+
+export interface Delegation {
+  agent: string
+  access: Agent['access']
+  workdir: 'thread' | 'project'
+  instructions: string
+  attach: string[]
+}
+
+export type Request = { id: string; created_at: string } & (
+  | ({ kind: 'confirm' } & Delegation)
+  | { kind: 'question'; question: string; options?: string[] }
+)
+
+export type ResolveRequestBody =
+  | { action: 'run' }
+  | { action: 'edit'; instructions: string }
+  | { action: 'cancel'; reason?: string }
+  | { answer: string }
+
+export type ResolveRequestData = { request: string } & (
+  | Exclude<ResolveRequestBody, { answer: string }>
+  | { action: 'answer'; answer: string }
+)
+export type ResolveRequestResult = { request: Request; run?: Run }
+
+export interface Git {
+  branch: string | null
+  head_before: string
+  head_after: string
+  commits: { sha: string; subject: string }[]
+}
+
+export type RunOrigin = 'user' | 'orchestrator'
 export type RunStatus = 'queued' | 'running' | 'done' | 'failed' | 'stopped'
 export interface Denial { item: string; name: string; input: unknown }
 export interface FileChange { path: string; kind: 'edit' | 'create' | 'delete'; outside: boolean }
@@ -70,15 +122,17 @@ export interface Run {
   changed_files: string[]
   denials: Denial[]
   usage: Usage | null
+  origin?: RunOrigin
+  git?: Git | null
 }
 
 export type RunStatusData =
-  | { status: 'queued' }
+  | { status: 'queued'; origin?: RunOrigin }
   | { status: 'running'; session: string; new_session: boolean; model: string }
-  | { status: 'done' | 'failed' | 'stopped'; changed_files: string[]; denials: Denial[]; duration_s: number; error?: string }
+  | { status: 'done' | 'failed' | 'stopped'; changed_files: string[]; denials: Denial[]; duration_s: number; error?: string; git?: Git | null }
 
 export interface EventData {
-  'message.user': { text: string; targets: string[] } | { text: string; task: string }
+  'message.user': { text: string; targets: string[]; orchestrator?: true } | { text: string; task: string }
   'run.status': RunStatusData
   'text.delta': { item: string; text: string }
   'text.done': { item: string; text: string }
@@ -87,6 +141,15 @@ export interface EventData {
   'file.change': FileChange
   usage: Usage
   'message.agent': { text: string; truncated: boolean }
+  'message.orchestrator': { text: string; truncated: boolean }
+  'orchestrator.status': { status: OrchestratorStatus; error?: string }
+  'orchestrator.delegate': { call: string } & Delegation
+  'orchestrator.request': { call: string; request: Request }
+  'orchestrator.resolve': ResolveRequestData
+  'orchestrator.usage': {
+    model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number
+    reasoning_tokens?: number; cost_usd: number; estimated: boolean
+  }
   'task.created': { task: string; title: string }
   'thread.update': { title?: string; mode?: ThreadMode; workdir?: string | null; reset_agents?: string[] }
   notice: { level: 'info' | 'warn'; text: string }
@@ -136,7 +199,10 @@ export interface Diff {
 }
 
 export type EventsPage = { events: Event[]; next: string }
-export type SendResult = { cursor: string; runs: Run[] } | { cursor: string; task: TaskSummary }
+export type SendResult =
+  | { cursor: string; runs: Run[]; orchestrator?: never }
+  | { cursor: string; runs: []; orchestrator: true }
+  | { cursor: string; task: TaskSummary }
 export type ThreadStateFrame = { thread: string; project: string; status: ThreadStatus }
 export type NotificationFrame = { thread: string; title: string; body: string }
 

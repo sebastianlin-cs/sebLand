@@ -28,6 +28,7 @@ beforeAll(async () => {
     ...process.env,
     SEBLAND_HOME: join(fixture, 'state'),
     SEBLAND_MOCK_HEARTBEAT_MS: '50',
+    SEBLAND_MOCK_ORCHESTRATOR: 'off',
     SEBLAND_MOCK_TASK_MS: '280',
   })
   const handshake = await service.ready
@@ -137,7 +138,7 @@ it('列出、新建、编辑和删除 agent', async () => {
   expect((await getAgents()).agents).toEqual(expect.any(Array))
   expect((await expired('/api/agents')).status).toBe(401)
   const config: AgentConfig = { name: 'test-agent', title: '验收用 agent', access: 'read', runtime: 'codex',
-    model: '', instructions: '模拟角色说明', allowed_tools: [], extra_args: [], env_passthrough: [] }
+    model: '', instructions: '模拟角色说明', allowed_tools: [], extra_args: [], env_passthrough: [], confirm_write: true }
   const agent = await get<Agent>('/api/agents', 201, 'POST', config)
   expect(agent).toMatchObject({ name: config.name, skills: [], config_hash: expect.any(String) })
   await get('/api/agents', 409, 'POST', config)
