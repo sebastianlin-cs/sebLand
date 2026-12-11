@@ -282,3 +282,24 @@ dialog::backdrop { background: rgb(35 44 35 / 28%); }
   .workbench-actions { margin-left: auto; }
   .transcript-inner { padding-top: 1rem; }
 }
+
+.orchestrator-reply, .orchestrator-request, .orchestrator-delegation {
+  min-width: 0; display: grid; gap: .55rem; overflow-wrap: anywhere;
+}
+.orchestrator-reply {
+  justify-self: start; padding: .65rem .85rem;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--sheet);
+}
+.orchestrator-reply header { color: var(--accent); font-size: .86rem; font-weight: 650; }
+.orchestrator-delegation { padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.orchestrator-delegation .section-line { flex-wrap: wrap; gap: .35rem .8rem; }
+.orchestrator-request { padding: .78rem .9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--sheet); }
+.request-text, .request-result p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.attachments { display: flex; gap: .45rem; color: var(--muted); font-size: .86rem; }
+.attachments ul { display: flex; flex-wrap: wrap; gap: .2rem .65rem; padding: 0; list-style: none; min-width: 0; }
+.request-result { display: flex; align-items: baseline; flex-wrap: wrap; gap: .3rem .7rem; }
+.orchestrator-thinking .section-line { margin: 0; }
+.run-commits h3 { font-size: .92rem; }
+.run-commits h3 code { margin-left: .4rem; color: var(--muted); overflow-wrap: anywhere; }
+.orchestrator-cost { margin-bottom: .65rem; }
+.form .agent-confirm-write input { width: 1rem; }

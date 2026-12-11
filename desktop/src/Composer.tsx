@@ -1,15 +1,16 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { api, displayError } from './lib/api'
-import type { Agent, SendResult } from './lib/contracts'
-import { backspaceMention, editDraft, isTaskMessage, messagePayload, selectMention, textareaEdit, updateMentionQuery } from './lib/mentions'
+import type { Agent, OrchestratorConfig, SendResult } from './lib/contracts'
+import { backspaceMention, editDraft, isTaskMessage, messagePayload, routeMessage, selectMention, textareaEdit, updateMentionQuery } from './lib/mentions'
 import type { Draft } from './lib/mentions'
 import { ErrorLine } from './Dialogs'
 
 const emptyDraft: Draft = { text: '', mentions: [] }
 
-export function Composer({ thread, agents, lastAgent, models }: {
+export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
   thread: string; agents: Agent[]; lastAgent?: string; models: ReadonlyMap<string, string>
+  orchestrator: OrchestratorConfig | null
 }) {
   const [draft, setDraft] = useState(emptyDraft)
   const [recipient, setRecipient] = useState('')
@@ -25,12 +26,12 @@ export function Composer({ thread, agents, lastAgent, models }: {
   const task = isTaskMessage(draft.text)
   const currentRecipient = [recipient, lastAgent].find((name) => agents.some((agent) => agent.name === name)) ?? ''
   const marks = task ? [] : draft.mentions
-  const payload = messagePayload(draft, currentRecipient)
+  const route = routeMessage(draft.mentions.map(({ name }) => name), currentRecipient, orchestrator)
   const filter = query && !task ? draft.text.slice(query.start + 1, query.end).toLowerCase() : null
   const suggestions = filter === null ? [] : agents.filter(({ name, title }) =>
     name.includes(filter) || title.toLowerCase().includes(filter))
   const selected = suggestions[Math.min(highlight, suggestions.length - 1)]
-  const canSend = !!draft.text.trim() && !busy && (task || !!payload.to?.length)
+  const canSend = !!draft.text.trim() && !busy && (task || route.kind !== 'unaddressed')
 
   useEffect(() => { if (!busy) input.current?.focus({ preventScroll: true }) }, [busy])
   useLayoutEffect(() => {
@@ -91,7 +92,7 @@ export function Composer({ thread, agents, lastAgent, models }: {
     setBusy(true)
     setError('')
     try {
-      await api<SendResult>(`/threads/${thread}/messages`, 'POST', payload)
+      await api<SendResult>(`/threads/${thread}/messages`, 'POST', messagePayload(draft, currentRecipient, orchestrator))
       setDraft(emptyDraft)
       setRecipient('')
       setQuery(null)
@@ -143,11 +144,10 @@ export function Composer({ thread, agents, lastAgent, models }: {
     <form className="composer" onSubmit={(event) => void send(event)}>
       <div className="composer-meta">
         {task ? <span><code>/task 标题</code> 写在首行，其余各行填写目标</span>
-          : draft.mentions.length ? <span>收件人　{payload.to?.map((name) => '@' + name).join('、')}</span>
-            : currentRecipient ? <label>收件人 <select value={currentRecipient} onChange={(event) => setRecipient(event.target.value)}>
+          : route.kind === 'default' ? <label>{route.label} <select value={currentRecipient} onChange={(event) => setRecipient(event.target.value)}>
                 {agents.map(({ name, title }) => <option key={name} value={name}>@{name} · {title}</option>)}
               </select></label>
-              : <span>输入 @ 选择 agent</span>}
+            : <><span>{route.label}</span>{route.problem && <p className="warning">{route.problem}</p>}</>}
       </div>
       <div className="compose-editor">
         <div className="compose-input">

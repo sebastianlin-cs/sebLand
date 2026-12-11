@@ -1,3 +1,5 @@
+import type { OrchestratorConfig, ResolveRequestBody, ResolveRequestResult, Thread } from './contracts'
+
 declare global {
   interface Window {
     sebland?: {
@@ -48,4 +50,16 @@ export async function api<T>(path: string, method = 'GET', body?: unknown, signa
     }),
   })
   return response.status === 204 ? undefined as T : response.json()
+}
+
+export function getOrchestrator(signal?: AbortSignal): Promise<OrchestratorConfig> {
+  return api('/orchestrator', 'GET', undefined, signal)
+}
+
+export function resolveRequest(thread: string, id: string, body: ResolveRequestBody): Promise<ResolveRequestResult> {
+  return api(`/threads/${thread}/orchestrator/requests/${id}`, 'POST', body)
+}
+
+export function stopOrchestrator(thread: string): Promise<Thread> {
+  return api(`/threads/${thread}/orchestrator/stop`, 'POST')
 }

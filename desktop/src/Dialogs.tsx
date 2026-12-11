@@ -143,7 +143,9 @@ export function ThreadSettings({ thread, agents, saved, close }: {
   )
 }
 
-export function AgentManager({ agents, update, close }: { agents: Agent[]; update(agents: Agent[]): void; close(): void }) {
+export function AgentManager({ agents, showConfirmWrite, update, close }: {
+  agents: Agent[]; showConfirmWrite: boolean; update(agents: Agent[]): void; close(): void
+}) {
   const [editing, setEditing] = useState<Agent | 'new' | null>(null)
   const [deleting, setDeleting] = useState<Agent | null>(null)
   const [busy, setBusy] = useState(false)
@@ -163,7 +165,8 @@ export function AgentManager({ agents, update, close }: { agents: Agent[]; updat
     const config: AgentConfig = { name, title: text('title').trim(),
       runtime: text('runtime') as Agent['runtime'], access: text('access') as Agent['access'],
       model: text('model'), instructions: text('instructions'), allowed_tools: lines('allowed_tools'),
-      extra_args: lines('extra_args'), env_passthrough: lines('env_passthrough') }
+      extra_args: lines('extra_args'), env_passthrough: lines('env_passthrough'),
+      confirm_write: showConfirmWrite ? values.has('confirm_write') : existing?.confirm_write ?? true }
     setBusy(true)
     setError('')
     try {
@@ -196,6 +199,10 @@ export function AgentManager({ agents, update, close }: { agents: Agent[]; updat
             <label>运行环境<select name="runtime" defaultValue={existing?.runtime ?? 'codex'}><option value="codex">Codex</option><option value="claude">Claude</option></select></label>
             <label>权限<select name="access" defaultValue={existing?.access ?? 'read'}><option value="read">只读</option><option value="write">可写</option></select></label>
           </div>
+          {showConfirmWrite && <label className="check agent-confirm-write">
+            <input type="checkbox" name="confirm_write" defaultChecked={existing?.confirm_write ?? true} />
+            以可写方式分派时要我确认
+          </label>}
           <label>模型<input name="model" defaultValue={existing?.model} placeholder="使用 CLI 默认模型" /></label>
           <label>角色说明<textarea name="instructions" rows={3} defaultValue={existing?.instructions} /></label>
           <details className="supplement"><summary>CLI 参数</summary>
