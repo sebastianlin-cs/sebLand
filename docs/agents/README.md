@@ -6,9 +6,9 @@
 
 | Agent | 角色 | 角色文件 | 加载方式 | 状态 |
 | --- | --- | --- | --- | --- |
-| Claude Code | 系统设计与技术方案 | [claude.role.md](claude.role.md) | `CLAUDE.md` 自动导入 | 启用 |
+| Claude Code | 技术方案、任务卡、验收与合并 | [claude.role.md](claude.role.md) | `CLAUDE.md` 自动导入 | 启用 |
 | Gemini CLI | 前端（具体范围待定） | [gemini.role.md](gemini.role.md) | `GEMINI.md` 自动导入 | 预留 |
-| Codex 及其他读取 `AGENTS.md` 的工具 | 无固定角色，按任务卡工作 | — | — | 通用 |
+| Codex 及其他读取 `AGENTS.md` 的工具 | 无固定角色，按任务卡执行（写代码、测试、实测） | — | — | 通用 |
 
 ## 规则
 
