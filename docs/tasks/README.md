@@ -42,6 +42,7 @@
 | [M7b 中控分派的运行](m7b-orchestrated-runs.md) | 已完成 | Codex |
 | [M7c 中控循环与接口](m7c-orchestrator.md) | 已完成 | Codex |
 | [M7d 桌面端的中控](m7d-desktop-orchestrator.md) | 已完成 | Codex |
+| [M7e 中控只协调和传递](m7e-orchestrator-handoff.md) | 草稿 | Codex |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
@@ -89,6 +90,7 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 - **M7d 已完成**（2026-12-10）：已验收并合入 main。桌面端接上了中控：消息发给谁的提示、中控的回复和分派、确认卡片和提问卡片、停止、运行的提交、中控的花费和 `confirm_write`，目前接的是假服务。M7a 先合入后本分支不能快进，用户同意这次由 Claude 直接合并（只改 `desktop/`，与 main 新增的改动不重叠）。最后一条人工核对等 M7c 合入后由用户用真实服务做。
 - **M7b 已完成**（2026-12-10）：已验收并合入 main。中控分派的运行准备好了：按指定的权限和工作目录起运行，输入换成指令加附件，不前移 agent 的游标；可写运行记下 `Run.git`；agent 多了 `confirm_write`。M7a、M7d 先合入后，按规则由 Codex 把 main 合进分支并重跑测试（265 个全部通过），再快进合并。**现在可以派 M7c**：「读 `docs/tasks/m7c-orchestrator.md`，按卡开始。」
 - **M7c 已完成，M7 完成**（2026-12-10）：已验收并合入 main。中控能用了：没选 agent 或选了两个及以上时交给中控，它按需在后台起进程，调用 DeepSeek，按顺序分派 agent，出确认卡片和提问卡片，等运行结束后汇总；可以停止，有花费上限。真实试跑走通了「Claude 出方案 → Codex 实现 → Claude 验收并提交」和 worktree 会话的合并，三次共约 0.058 美元。中控默认不启用，要用时在 `~/.sebland/config.toml` 的 `[orchestrator]` 里设 `provider = "deepseek"`（见 `README.md`）。剩下 M7d 卡上的人工核对：用户用真实服务在桌面端走一遍中控的流程。
+- **M7e 草稿**（2026-12-10）：用户试用时，中控读了 @claude 一份 1.2 万字的调研报告后，思考把 `max_tokens` 用完，这一轮出错。用户决定中控只负责协调和传递，agent 给中控的只有流程上的说明。Claude 起草了 `docs/client.md` v0.9 和 M7e 卡，待用户定稿后派给 Codex。
 - 第 13 节说从 M2 起可以用 sebland 自己来跑 sebLand 的开发任务。是否这样做由用户决定，不影响卡的内容。
 
 注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。
