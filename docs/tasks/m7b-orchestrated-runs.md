@@ -1,10 +1,10 @@
 # M7b 中控分派的运行
 
-- **状态**：草稿（待用户定稿）
+- **状态**：待开始
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7b-orchestrated-runs` · `/Users/xinjielin/.codex/worktrees/m7b-orchestrated-runs/sebLand`
 - **依据**：`docs/client.md` v0.8 第 5、6.3、7.1、9.3、9.4、9.6 节，以它为准
-- **前置**：本卡和 `docs/client.md` v0.8 由用户定稿并合入 main。可以和 M7a、M7d 同时进行
+- **前置**：本卡和 `docs/client.md` v0.8 已由用户定稿并合入 main（已满足）。可以和 M7a、M7d 同时进行
 
 ## 派活
 
@@ -66,10 +66,12 @@
 
 ## 待确认
 
-Claude 提出、待用户定稿本卡时确认的设计：
+Claude 提出的设计：
 
 1. **合并在项目目录里另起运行，可写运行记下 `Run.git`**（答复 M7-0 卡「待确认」第 8 条）：见 `docs/client.md` v0.8 第 7.1 节。另一种做法是让 agent 在 worktree 里用 `git -C <项目目录> merge`，但要在 agent 的配置里写项目的绝对路径，而且这个运行不拿项目目录的写锁（G2），所以不选。
+   - **答复**（2026-12-10）：用户定稿本卡时同意。
 2. **`confirm_write` 放在 `agent.toml` 里**：改它会改变配置哈希，下一次 @ 这个 agent 会新开 CLI 会话。这个开关很少改，可以接受。如果不想这样，可以挪到 sebland 自己的配置里，代价是多一份配置。
+   - **答复**（2026-12-10）：用户定稿本卡时同意。
 
 ## 交接
 

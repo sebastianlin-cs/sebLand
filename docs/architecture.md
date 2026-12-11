@@ -41,8 +41,8 @@ sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成�
 | 桌面客户端 | Electron 桌面壳 + React/Vite 界面（TypeScript）+ Python 本地服务 `sebland serve`；前端由 Codex 实现；手机接续延后。详见 `docs/client.md` | 用户已确认（2026-12-09） |
 | 对话模式 | agent 默认直接在项目目录工作，会话可切换为独立 worktree；同一目录同一时间只有一个可写运行；中控启用前 @ 多个 agent 时并行，启用后交给中控安排；sebland 不自动提交，提交、合并由你操作或交给你指定的 agent | 用户已确认（2026-12-09；2026-12-10 补充） |
 | 中控 | 用 DeepSeek 的 `deepseek-v4-pro`；M7 完成前不启用，没有 @ 的消息发给上一个回复的 agent。启用后的消息分配、信息传递、提交与合并、读文件规则见 `docs/client.md` 第 2 节 | 用户已确认（2026-12-10） |
-| 中控的实现 | 不常驻：交给中控的消息、它分派的运行结束、你取消卡片或回答提问时，后台起 `sebland _orchestrate` 处理一轮后退出；工具为 `delegate`、`run_status`、`ask_user`；停止只停中控；花费按峰时价估算，每个会话默认上限 1 美元；DeepSeek 适配器只用标准库。详见 `docs/client.md` v0.8 第 8 节 | 待用户定稿（M7a、M7c 卡） |
-| 交给 agent 提交与合并 | 可写的 Claude agent 加上 git 规则才能提交、合并，Codex 不能；可写运行记下分支、前后 HEAD 和新增的提交（`Run.git`），以它判断成败；worktree 会话的合并由中控在项目目录里另起运行。详见 `docs/client.md` v0.8 第 7.1 节 | 待用户定稿（M7b 卡） |
+| 中控的实现 | 不常驻：交给中控的消息、它分派的运行结束、你取消卡片或回答提问时，后台起 `sebland _orchestrate` 处理一轮后退出；工具为 `delegate`、`run_status`、`ask_user`；停止只停中控；花费按峰时价估算，每个会话默认上限 1 美元；DeepSeek 适配器只用标准库。详见 `docs/client.md` v0.8 第 8 节 | 用户已确认（2026-12-10） |
+| 交给 agent 提交与合并 | 可写的 Claude agent 加上 git 规则才能提交、合并，Codex 不能；可写运行记下分支、前后 HEAD 和新增的提交（`Run.git`），以它判断成败；worktree 会话的合并由中控在项目目录里另起运行。详见 `docs/client.md` v0.8 第 7.1 节 | 用户已确认（2026-12-10） |
 | agent 的个人设置 | 对话中的 agent 沿用本机 CLI 的个人设置（Claude 的设置、插件和 MCP；Codex 的 `config.toml`），agent 之间的差别只靠每次运行叠加的参数。详见 `docs/client.md` 第 5 节 | 用户已确认（2026-12-09） |
 | Codex 的对话运行 | 对话中的 Codex agent 用 Codex App Server，以便按 agent 加载 skills；流水线任务仍用 `codex exec`。详见 `docs/client.md` 第 5.2 节 | 用户已确认（2026-12-09） |
 | @ 调用 agent | 对话中从输入框弹出的 @ 列表里选中 agent 才算调用，直接打出来的 `@名字` 只是普通文字。详见 `docs/client.md` 第 6.1 节 | 用户已确认（2026-12-10） |

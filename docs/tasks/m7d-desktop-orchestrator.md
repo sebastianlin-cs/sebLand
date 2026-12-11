@@ -1,10 +1,10 @@
 # M7d 桌面端的中控
 
-- **状态**：草稿（待用户定稿）
+- **状态**：待开始
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7d-desktop-orchestrator` · `/Users/xinjielin/.codex/worktrees/m7d-desktop-orchestrator/sebLand`
 - **依据**：`docs/client.md` v0.8 第 6.1、8.4、8.5、9.3–9.5、10 节，以它为准
-- **前置**：本卡和 `docs/client.md` v0.8 由用户定稿并合入 main。只按第 9 节的契约和假服务开发，可以和 M7a、M7b 同时进行；接真实服务要等 M7c
+- **前置**：本卡和 `docs/client.md` v0.8 已由用户定稿并合入 main（已满足）。只按第 9 节的契约和假服务开发，可以和 M7a、M7b 同时进行；接真实服务要等 M7c
 
 ## 派活
 
@@ -65,6 +65,7 @@
 ## 待确认
 
 1. **中控的文字首版不流式显示**（Claude 提出，同 M7a 卡「待确认」第 2 条）：中控思考期间只显示「中控思考中」，一次调用结束后显示完整的回复。
+   - **答复**（2026-12-10）：用户定稿本卡时同意。
 
 ## 交接
 
