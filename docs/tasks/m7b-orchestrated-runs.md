@@ -1,6 +1,6 @@
 # M7b 中控分派的运行
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7b-orchestrated-runs` · `/Users/xinjielin/.codex/worktrees/m7b-orchestrated-runs/sebLand`
 - **依据**：`docs/client.md` v0.8 第 5、6.3、7.1、9.3、9.4、9.6 节，以它为准
@@ -46,23 +46,23 @@
 
 ### 验收
 
-- [ ] `uv run pytest -q` 全部通过（包括原有的测试），交接里写通过的数量
-- [ ] 权限：可写的 Claude agent 以 `access="read"` 起运行，假 CLI 收到 `--permission-mode plan`，没有 `--allowedTools`；可写的 Codex agent 以 read 起运行，假 App Server 收到 `read-only` 沙箱；只读的 agent 要求 write 时 422
-- [ ] 输入与游标：
+- [x] `uv run pytest -q` 全部通过（包括原有的测试），交接里写通过的数量
+- [x] 权限：可写的 Claude agent 以 `access="read"` 起运行，假 CLI 收到 `--permission-mode plan`，没有 `--allowedTools`；可写的 Codex agent 以 read 起运行，假 App Server 收到 `read-only` 沙箱；只读的 agent 要求 write 时 422
+- [x] 输入与游标：
   - 带 `prompt` 的运行，`prompt.md` 与给定的文本逐字节相同；
   - 运行前后，`thread.json` 里这个 agent 的 `seen` 不变，Claude、Codex 各一例；
   - 之后直接 @ 它，`prompt.md` 补上的内容包括这期间你的消息和「[中控] …」；
   - agent 在会话里第一次运行就是中控分派的，结束后 `seen` 为 `"0"`
-- [ ] `fresh`：worktree 会话里，在项目目录起可写运行，`run.json` 的 `workdir` 是项目路径，CLI 新开会话，`thread.json` 的 `agents` 前后相同。它拿的是项目目录的写锁：另一个项目目录模式的会话同时有可写运行时，后起的那个排队，两个运行的 running 时段不重叠
-- [ ] `Run.git`：
+- [x] `fresh`：worktree 会话里，在项目目录起可写运行，`run.json` 的 `workdir` 是项目路径，CLI 新开会话，`thread.json` 的 `agents` 前后相同。它拿的是项目目录的写锁：另一个项目目录模式的会话同时有可写运行时，后起的那个排队，两个运行的 running 时段不重叠
+- [x] `Run.git`：
   - 假 Claude 在可写运行里提交 2 次：`branch`、`head_before`、`head_after` 正确，`commits` 两项、新的在前、`subject` 正确；终态 `run.status` 的 data 里有同样的 `git`；
   - 没有提交时，`commits` 为空，前后 HEAD 相同；提交 25 次时只记 20 个；
   - 非 git 目录、只读运行时，`git` 为 null；
   - 运行失败、被停止时也记 `git`
-- [ ] 附件：`orchestrated_prompt` 的格式与第 6.3 节的示例一致（顺序、运行回复的全文、改动的文件和提交、消息原文）；超过 2 万字符时，指令完整，附件截断并注明全文位置。`resolve_attachment` 对不存在的编号、别的会话的运行、还没结束的运行、指向 agent 回复的游标，各报 422
-- [ ] `[中控]`：事件里有 `message.orchestrator` 时，`compose()` 的输出里是「[中控] …」
-- [ ] `confirm_write`：默认 true；`PUT /api/agents/{name}` 设为 false 后，`GET` 能读到，`agent.toml` 里有这一项，`config_hash` 变了；设为 `"no"` 时 422
-- [ ] 旧行为不变：不带新参数的运行，`run.json` 只多 `origin: "user"` 和 `git`。`git diff --stat main...HEAD` 只涉及「负责文件」
+- [x] 附件：`orchestrated_prompt` 的格式与第 6.3 节的示例一致（顺序、运行回复的全文、改动的文件和提交、消息原文）；超过 2 万字符时，指令完整，附件截断并注明全文位置。`resolve_attachment` 对不存在的编号、别的会话的运行、还没结束的运行、指向 agent 回复的游标，各报 422
+- [x] `[中控]`：事件里有 `message.orchestrator` 时，`compose()` 的输出里是「[中控] …」
+- [x] `confirm_write`：默认 true；`PUT /api/agents/{name}` 设为 false 后，`GET` 能读到，`agent.toml` 里有这一项，`config_hash` 变了；设为 `"no"` 时 422
+- [x] 旧行为不变：不带新参数的运行，`run.json` 只多 `origin: "user"` 和 `git`。`git diff --stat main...HEAD` 只涉及「负责文件」
 
 ## 待确认
 
@@ -72,6 +72,8 @@ Claude 提出的设计：
    - **答复**（2026-12-10）：用户定稿本卡时同意。
 2. **`confirm_write` 放在 `agent.toml` 里**：改它会改变配置哈希，下一次 @ 这个 agent 会新开 CLI 会话。这个开关很少改，可以接受。如果不想这样，可以挪到 sebland 自己的配置里，代价是多一份配置。
    - **答复**（2026-12-10）：用户定稿本卡时同意。
+
+**验收**（2026-12-10，Claude）：对照交接逐条核对「验收」，9 条都有结果、都满足，已勾选并合入 main。M7a、M7d 先合入了 main，本分支按规则交回 Codex：Codex 把 main 合进分支（`ba93cfe`，没有冲突）并重跑，265 个测试全部通过，之后快进合并。改动范围、合并提交里没有手工改动，由 Claude 复核；其余以交接为准。
 
 ## 交接
 

@@ -4,7 +4,7 @@
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7c-orchestrator` · `/Users/xinjielin/.codex/worktrees/m7c-orchestrator/sebLand`
 - **依据**：`docs/client.md` v0.8 第 6.1、8、9.3–9.6 节，以它为准
-- **前置**：M7a、M7b 已验收并合入 main（未满足）；本卡已由用户定稿（2026-12-10）。M7d 只改 `desktop/`，可以同时进行
+- **前置**：M7a、M7b 已验收并合入 main（已满足，2026-12-10）；本卡已由用户定稿（2026-12-10）。M7d 只改 `desktop/`，可以同时进行
 
 ## 派活
 
