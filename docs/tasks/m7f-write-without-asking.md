@@ -1,6 +1,6 @@
 # M7f 可写分派不再先问
 
-- **状态**：待开始
+- **状态**：待验收
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7f-write-without-asking` · `/Users/xinjielin/.codex/worktrees/m7f-write-without-asking/sebLand`
 - **依据**：`docs/client.md` v0.10 第 8.3、8.4 节，以它为准
@@ -54,10 +54,40 @@ M7e 的真实试跑（2026-12-10）里，用户的消息已经写明「Claude �
 
 ## 交接
 
-<!-- 完成时由 Codex 填写 -->
+### 分支与改动
 
-- **分支与提交**：
-- **改动**：
-- **验证**：<!-- 按「验收」逐条写：实际运行的命令和结果要点；没运行的写明原因。验收只看这里，不重跑 -->
-- **〔实测〕结论**：
-- **未完成 / 下一步**：
+- 分支为 `codex/m7f-write-without-asking`，worktree 为 `/Users/xinjielin/.codex/worktrees/m7f-write-without-asking/sebLand`，基于 `5988efd`。实现和交接见本分支的 `fix(orchestrator): delegate writes without asking first` 提交。
+- 中控的系统提示和 `delegate.access` 参数说明都指示模型直接发起可写分派。确认卡片和 `ask_user` 工具的执行逻辑由原有用例覆盖。
+- 系统提示新增规则原文：
+
+  > 以可写方式分派时，直接调用 delegate，不用先问用户能不能写。需要确认的可写分派由 sebland 自动出确认卡片，等用户处理。agent 的 confirm_write 为 false 时，用户已允许它在会话工作目录直接写。ask_user 只用来问需求里拿不准的地方。
+
+- `delegate.access` 的说明原文：
+
+  > 使用 write 时，sebland 会按 agent 的设置自动出确认卡片，不用先问用户。
+
+### 离线验收
+
+- `uv run pytest -q` 全部通过，296 项，耗时 87.42 秒。
+- `uv run pytest -q tests/test_m7f_write_without_asking.py` 通过，1 项。测试从假 DeepSeek 收到的两次请求中验证系统提示的新规则、`delegate.access` 的说明和系统提示的 UTF-8 字节一致性。两次请求使用同一个项目、会话模式和 agent 配置。
+- `test_direct_run_only_shares_reply_count` 去掉依赖 M7e 旧措辞「拿不准时用 ask_user」的断言。新的 `ask_user` 规则由 M7f 测试验证。M7c 原有测试继续覆盖默认确认、免确认以及 worktree 模式下项目目录的确认例外。
+
+### 真实试跑
+
+- 在隔离 worktree 使用钥匙串中的 DeepSeek key，执行 `.venv/bin/python -u /tmp/sebland-m7f-live.4pxc543C/probe.py`，退出码 0。使用临时 `SEBLAND_HOME` 和一次性 Git 仓库。三次新开项目模式会话，使用同一条消息，要求真实 Claude CLI 只读写约 2000 字的本地批处理报告，由 Codex 整理成 `report.md`。默认 Codex 配置的 `confirm_write` 为 `true`。
+- 三次都验证了确认卡片的 agent、可写权限和 Claude 附件编号，再通过 API 取消卡片。每次只有一张 `c1` 确认卡。核看卡片事件和中控文字消息，三次均未问问题，中控也没有在确认卡之前询问写入授权。取消后未启动 Codex，试跑仓库干净，无残留 PID 文件。
+- 每次的模型调用和思考量取自 `calls.jsonl`。试跑脚本在临时目录对三次请求共用预算，按输入和最大输出预留每次调用的上界，拿到用量后按账本结算。记录首张卡片后，脚本在发起网络请求前结束该会话的后续调用。下表只计实际发往 DeepSeek 的模型调用。
+
+| 会话 | Claude 报告汉字数 | 卡片顺序 / 处理 | 中控问题原文 | 调用数 | 单次最高思考量 | DeepSeek 花费（美元） |
+| --- | ---: | --- | --- | ---: | --- | ---: |
+| `56918277` | 1903 | `c1` / 取消 | 无 | 3 | 第 1 次，174 token | 0.005721760 |
+| `547f4dd0` | 2203 | `c1` / 取消 | 无 | 3 | 第 1 次，93 token | 0.003442912 |
+| `6b8c23ed` | 2273 | `c1` / 取消 | 无 | 3 | 第 3 次，123 token | 0.004005232 |
+
+- 三次全部通过。9 次实际模型调用合计 **$0.013169904**，低于 $0.10，试跑耗时 145.269 秒。Claude CLI 使用 Claude.ai Pro 登录。试跑输出目录扫描了 58 个文件，未匹配真实 key 或本地 API 令牌。
+
+### 变更范围与下一步
+
+- `grep -rEn 'sk-[A-Za-z0-9]{8,}' src tests` 无输出，退出码 1（无匹配）。
+- `git diff --check main...HEAD` 无输出。`git diff --stat main...HEAD` 的 5 个文件均在负责范围内。
+- 下一步由 Claude 核对交接并验收。

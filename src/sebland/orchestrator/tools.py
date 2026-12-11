@@ -29,7 +29,10 @@ TOOLS = [
             "properties": {
                 "agent": {"type": "string"},
                 "instructions": {"type": "string", "maxLength": MAX_INSTRUCTIONS},
-                "access": {"type": "string", "enum": ["read", "write"]},
+                "access": {
+                    "type": "string", "enum": ["read", "write"],
+                    "description": "使用 write 时，sebland 会按 agent 的设置自动出确认卡片，不用先问用户。",
+                },
                 "attach": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_ATTACHMENTS,
                            "uniqueItems": True},
                 "workdir": {"type": "string", "enum": ["thread", "project"], "default": "thread"},
