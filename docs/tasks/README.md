@@ -43,7 +43,7 @@
 | [M7c 中控循环与接口](m7c-orchestrator.md) | 已完成 | Codex |
 | [M7d 桌面端的中控](m7d-desktop-orchestrator.md) | 已完成 | Codex |
 | [M7e 中控只协调和传递](m7e-orchestrator-handoff.md) | 已完成 | Codex |
-| [M7f 可写分派不再先问](m7f-write-without-asking.md) | 待开始 | Codex |
+| [M7f 可写分派不再先问](m7f-write-without-asking.md) | 已完成 | Codex |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
@@ -94,6 +94,7 @@ M1-0（实测 + 模块接口）→ Claude 审核 → 用户合入 main
 - **M7e 中控只协调和传递**（2026-12-10，用户已定稿）：用户试用时，中控读了 @claude 一份 1.2 万字的调研报告后，思考把 `max_tokens` 用完，这一轮出错。用户决定中控只负责协调和传递，agent 给中控的只有流程上的说明。Claude 据此写了 `docs/client.md` v0.9 和 M7e 卡，用户已定稿，可以派给 Codex：「读 `docs/tasks/m7e-orchestrator-handoff.md`，按卡开始。」
 - **M7e 已完成**（2026-12-10）：已验收并合入 main。中控不再看 agent 回复的正文，只看运行信息和 agent 写的「【交接】」，产物用 `attach` 或文件路径交给下一个 agent。真实试跑里中控思考最多 122 个 token，@codex 通过 `attach` 拿到了 1.1 万字的报告全文。合入后要重启桌面端；之前出错的会话建议新开。
 - **M7f 可写分派不再先问**（2026-12-10，用户已定稿）：M7e 的真实试跑里，@claude 写完报告后，中控先用提问卡问了一次能不能让 @codex 写文件，而可写分派本来就会出确认卡片，用户要确认两次。Claude 据此写了 `docs/client.md` v0.10 和 M7f 卡：在中控的系统提示和 `delegate` 的说明里写明不用先问。用户已定稿，可以派给 Codex：「读 `docs/tasks/m7f-write-without-asking.md`，按卡开始。」
+- **M7f 已完成**（2026-12-11）：已验收并合入 main。中控以可写方式分派时不再先问，由确认卡片把关；真实试跑 3 次都只出了确认卡片。中控每轮都会新起一个进程，合入后下一轮就用上新提示，不用重启桌面端。
 - 第 13 节说从 M2 起可以用 sebland 自己来跑 sebLand 的开发任务。是否这样做由用户决定，不影响卡的内容。
 
 注意：这里的 worktree 是开发 sebLand 本身用的；sebland 运行时为目标任务建立的 `sebland/<ID>` 分支和 `$SEBLAND_HOME/worktrees/<ID>`（架构第 5、7 节）是另一回事。

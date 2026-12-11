@@ -318,12 +318,11 @@ M7-0 的试演（E8）里，需求写具体之后，三次都按这个顺序分�
 - **规则**（依据 E8 试演）：
   - 不读文件，不做 git 操作，需要时交给 agent；
   - 看不到 agent 回复的正文，只看运行信息和交接（v0.9）。下一步要用上一步的产物：在回复里的，把运行编号写进 `attach`，sebland 会原样附上全文；是文件的，把路径写进指令，让 agent 自己读。不要转述，也不要为了看内容去调 `run_status`；
-  - 交接只用来找到产物、判断这一步完成没有；下一步按你的需求安排，拿不准时用 `ask_user`，不要猜内容；
+  - 交接只用来找到产物、判断这一步完成没有；下一步按你的需求安排，不要猜内容；
   - 一步一步来：分派之后简短说明在等什么，然后结束这一轮，等 sebland 通知运行结束，不要用 `run_status` 轮询；
   - 给 agent 的指令写清这一步做什么、范围和怎么算完成；要转给它的原文（方案、任务卡、你的消息、上一个 agent 的回复）用 `attach` 附上，不要转述；
   - 每次 `delegate` 都写明 `access`，只有要改文件、提交或合并时才用 write；
-  - 以可写方式分派不用先问你能不能写：需要确认的，sebland 会自动出确认卡片（第 8.4 节）；`confirm_write` 为 false 的 agent，是你已经允许它直接写。`ask_user` 只用来问需求里拿不准的地方（v0.10）；
-  - 需要你决定、或者需求不清楚时，用 `ask_user`；
+  - 以可写方式分派不用先问你能不能写：需要确认的，sebland 会自动出确认卡片（第 8.4 节）；`confirm_write` 为 false 的 agent，是你已经允许它直接写。`ask_user` 只用来问需求里拿不准的地方（v0.10；M7f 实现时，把原来的「需要你决定、或者需求不清楚时，用 `ask_user`」和上面交接一条里的「拿不准时用 `ask_user`」并进了这一句）；
   - 汇总要简短：做了哪些分派、各自的结果（状态、改动、提交、交接）、还需要你做什么，不复述内容。
 - **agent 列表**（代替原来的 `list_agents` 工具）：每个 agent 的名字、显示名、CLI、最高权限、以可写方式运行是否要确认、角色说明的前 300 个字符。另按 `allowed_tools` 注明能不能提交、合并：
   - 能提交：CLI 是 Claude、最高权限可写，并且有 `Bash(git add:*)` 和 `Bash(git commit:*)`，或者有 `Bash(git:*)`、`Bash`；
@@ -751,7 +750,7 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
 | M5 本地服务 | 已完成（2026-12-10），分三张卡：M5a 本地服务与 Claude 对话（`docs/tasks/m5a-serve.md`）、M5b Codex 的对话运行（`docs/tasks/m5b-codex-chat.md`）、M5c 推送流的开销（`docs/tasks/m5c-stream-cost.md`） | M3、M4b |
 | M6 桌面客户端 | 第一版已完成（2026-12-10），先接的是假服务；M5a 之后可以接真实的服务（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
 | M6b 桌面客户端跟进 | 已完成（2026-12-10）：从 @ 列表选择 agent、未完成的工具调用、继续中断的任务（`docs/tasks/m6b-desktop-followup.md`） | 第 9 节契约 |
-| **M7 中控** | 已完成（2026-12-10）。用 DeepSeek（2026-12-10 选定）。实测卡 M7-0 已完成（2026-12-10），结论已补进第 7.1、8 节（本文 v0.8）。实现分四张卡：M7a provider 与 DeepSeek 适配器（`docs/tasks/m7a-provider.md`）、M7b 中控分派的运行（`docs/tasks/m7b-orchestrated-runs.md`）、M7c 中控循环与接口（`docs/tasks/m7c-orchestrator.md`）、M7d 桌面端的中控（`docs/tasks/m7d-desktop-orchestrator.md`）。中控默认不启用，在配置里设 `provider = "deepseek"` 后启用（第 8.6 节）。M7e 中控只协调和传递，已完成（2026-12-10，`docs/tasks/m7e-orchestrator-handoff.md`）；M7f 可写分派不再先问（`docs/tasks/m7f-write-without-asking.md`） | M5、M6 |
+| **M7 中控** | 已完成（2026-12-10）。用 DeepSeek（2026-12-10 选定）。实测卡 M7-0 已完成（2026-12-10），结论已补进第 7.1、8 节（本文 v0.8）。实现分四张卡：M7a provider 与 DeepSeek 适配器（`docs/tasks/m7a-provider.md`）、M7b 中控分派的运行（`docs/tasks/m7b-orchestrated-runs.md`）、M7c 中控循环与接口（`docs/tasks/m7c-orchestrator.md`）、M7d 桌面端的中控（`docs/tasks/m7d-desktop-orchestrator.md`）。中控默认不启用，在配置里设 `provider = "deepseek"` 后启用（第 8.6 节）。M7e 中控只协调和传递，已完成（2026-12-10，`docs/tasks/m7e-orchestrator-handoff.md`）；M7f 可写分派不再先问，已完成（2026-12-11，`docs/tasks/m7f-write-without-asking.md`） | M5、M6 |
 | 以后 | 手机接续、接入 Gemini 等第三个 CLI、独立 worktree 之外的更多隔离方式 | — |
 
 **M5 + M6 完成时就可以开始用**：打开 app，选项目，@claude 讨论方案、@codex 写代码，实时看到过程，随时停止，改动由你决定是否提交。M7 之后，不选 agent、或者一次选几个，都能让中控按你的话安排先后。
