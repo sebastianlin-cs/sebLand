@@ -1,6 +1,6 @@
 # M7a 中控的 provider 与 DeepSeek 适配器
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7a-provider` · `/Users/xinjielin/.codex/worktrees/m7a-provider/sebLand`
 - **依据**：`docs/client.md` v0.8 第 8.5、8.6 节，以它为准；M7-0 的实测记录（`docs/tasks/m7-0-orchestrator-probe.md`、`docs/probes/m7/`）
@@ -50,12 +50,12 @@ sebland 能只用标准库调用 DeepSeek：给出系统提示、消息和工具
 
 ### 验收
 
-- [ ] `uv run pytest -q` 全部通过（包括原有的测试），交接里写通过的数量
-- [ ] 配置：默认值与第 8.6 节一致；每条校验规则各有一个不合法的例子抛 `ValueError`；`http://example.com`、`ftp://127.0.0.1` 被拒，`http://127.0.0.1:8765` 可以
-- [ ] 请求：断言假服务收到的路径、`Authorization`、`User-Agent`、`stream`、`stream_options.include_usage`、`tool_choice: "auto"`、`max_tokens`；工具定义包成 `{"type": "function", "function": {…}}`；系统提示是第一条 system 消息。`reasoning_effort = "low"` 时发 `thinking.type=enabled` 和 `reasoning_effort=low`；为 `"none"` 时发 `thinking.type=disabled`，不发 `reasoning_effort`。没有工具时不发 `tools` 和 `tool_choice`
-- [ ] 流解析：回放 `e5-text.sse`，得到完整的文字、结束原因和用量；回放 `e5-tool.sse`，得到工具调用的 id、名字和拼好的参数（能 `json.loads`），与样本一致。带 `: keep-alive` 注释和多余空行的流照常解析；用量单独一帧、`choices` 为空的流照常解析；`reasoning_content` 累积进 `Completion.message`
-- [ ] 金额：E6 第二次调用的用量（命中 2944、未命中 128、输出 4），按默认的峰时价得 0.000314336 美元，误差小于 1e-12。估算用量按第 8.5 节计算，`estimated` 为真
-- [ ] 错误，各一个测试：
+- [x] `uv run pytest -q` 全部通过（包括原有的测试），交接里写通过的数量
+- [x] 配置：默认值与第 8.6 节一致；每条校验规则各有一个不合法的例子抛 `ValueError`；`http://example.com`、`ftp://127.0.0.1` 被拒，`http://127.0.0.1:8765` 可以
+- [x] 请求：断言假服务收到的路径、`Authorization`、`User-Agent`、`stream`、`stream_options.include_usage`、`tool_choice: "auto"`、`max_tokens`；工具定义包成 `{"type": "function", "function": {…}}`；系统提示是第一条 system 消息。`reasoning_effort = "low"` 时发 `thinking.type=enabled` 和 `reasoning_effort=low`；为 `"none"` 时发 `thinking.type=disabled`，不发 `reasoning_effort`。没有工具时不发 `tools` 和 `tool_choice`
+- [x] 流解析：回放 `e5-text.sse`，得到完整的文字、结束原因和用量；回放 `e5-tool.sse`，得到工具调用的 id、名字和拼好的参数（能 `json.loads`），与样本一致。带 `: keep-alive` 注释和多余空行的流照常解析；用量单独一帧、`choices` 为空的流照常解析；`reasoning_content` 累积进 `Completion.message`
+- [x] 金额：E6 第二次调用的用量（命中 2944、未命中 128、输出 4），按默认的峰时价得 0.000314336 美元，误差小于 1e-12。估算用量按第 8.5 节计算，`estimated` 为真
+- [x] 错误，各一个测试：
   - 401：kind 为 auth，说明里没有假服务返回的 message 原文，也没有 key；
   - 402：balance；400 和 422：invalid，附 DeepSeek 原文的前 300 个字符；
   - 429 先带 `Retry-After: 2`、再成功：重试一次，替换的 sleep 记录等了 2 秒；
@@ -63,10 +63,10 @@ sebland 能只用标准库调用 DeepSeek：给出系统提示、消息和工具
   - 连接被拒：network，重试 3 次；
   - 流在中途断开：incomplete，不重试，带估算用量；
   - 两帧之间停顿超过 `io_timeout_s`、整次调用超过 `timeout_s`：都是 timeout
-- [ ] 重定向：假服务返回 302 指向另一个假服务时抛错，另一个假服务没有收到请求
-- [ ] key：只有环境变量时用环境变量；没有环境变量时用 PATH 里的假 `security`，并断言它收到的参数是 `find-generic-password -a deepseek -s sebland-deepseek -w`；两者都没有时抛 `ProviderError(kind="config")`，说明里有设置方法；假 `security` 卡住超过超时时也是 config（测试里可以把超时调短）。所有错误的 `str()`、`repr()` 和异常链里都搜不到测试用的 key
-- [ ] 真实冒烟：Codex 用钥匙串里的真 key 跑一次，脚本不提交。一次调用，`reasoning_effort = "none"`、`max_tokens = 16`。交接里写模型名、用量、金额（应小于 0.01 美元）和耗时；终端输出和交接里都没有 key
-- [ ] `grep -rEn 'sk-[A-Za-z0-9]{8,}' src tests README.md` 没有输出；`git diff --stat main...HEAD` 只涉及「负责文件」
+- [x] 重定向：假服务返回 302 指向另一个假服务时抛错，另一个假服务没有收到请求
+- [x] key：只有环境变量时用环境变量；没有环境变量时用 PATH 里的假 `security`，并断言它收到的参数是 `find-generic-password -a deepseek -s sebland-deepseek -w`；两者都没有时抛 `ProviderError(kind="config")`，说明里有设置方法；假 `security` 卡住超过超时时也是 config（测试里可以把超时调短）。所有错误的 `str()`、`repr()` 和异常链里都搜不到测试用的 key
+- [x] 真实冒烟：Codex 用钥匙串里的真 key 跑一次，脚本不提交。一次调用，`reasoning_effort = "none"`、`max_tokens = 16`。交接里写模型名、用量、金额（应小于 0.01 美元）和耗时；终端输出和交接里都没有 key
+- [x] `grep -rEn 'sk-[A-Za-z0-9]{8,}' src tests README.md` 没有输出；`git diff --stat main...HEAD` 只涉及「负责文件」
 
 ## 待确认
 
@@ -76,6 +76,8 @@ Claude 提出的设计：
    - **答复**（2026-12-10）：用户定稿本卡时同意。
 2. **首版不把中控的文字流式推到界面**：中控的回复一般很短，一次调用结束后发一条完整的消息，所以 provider 接口去掉 v0.7 的 `on_text` 参数。以后需要时再加（第 8.6 节）。
    - **答复**（2026-12-10）：用户定稿本卡时同意。
+
+**验收**（2026-12-10，Claude）：对照交接逐条核对「验收」，10 条都有结果、都满足，已勾选并合入 main。改动范围由 Claude 复核，只涉及「负责文件」。「`none` 时不发 `reasoning_effort`」交接里写得不够明确，Claude 查了测试（`tests/test_m7a_provider.py` 第 175 行）确认有断言；其余以交接为准。
 
 ## 交接
 
