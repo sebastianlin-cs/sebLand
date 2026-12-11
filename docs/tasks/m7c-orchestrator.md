@@ -1,6 +1,6 @@
 # M7c 中控循环与接口
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex
 - **分支 / worktree**：`codex/m7c-orchestrator` · `/Users/xinjielin/.codex/worktrees/m7c-orchestrator/sebLand`
 - **依据**：`docs/client.md` v0.8 第 6.1、8、9.3–9.6 节，以它为准
@@ -47,9 +47,9 @@
 
 离线测试用 M7a 的假 DeepSeek 和已有的假 CLI，不连真实网络。
 
-- [ ] `uv run pytest -q` 全部通过（包括原有的测试），交接里写通过的数量
-- [ ] 分配：中控启用时，`to` 为空、或者为 `["claude", "codex"]`，都交给中控：202 带 `"orchestrator": true`，`message.user` 带 `orchestrator: true` 和 `targets`，没有起运行；`["claude"]` 直接起运行。没启用时，`to` 为空返回 422，其他与 M5 相同
-- [ ] 完整流程，一个测试按脚本走：
+- [x] `uv run pytest -q` 全部通过（包括原有的测试），交接里写通过的数量
+- [x] 分配：中控启用时，`to` 为空、或者为 `["claude", "codex"]`，都交给中控：202 带 `"orchestrator": true`，`message.user` 带 `orchestrator: true` 和 `targets`，没有起运行；`["claude"]` 直接起运行。没启用时，`to` 为空返回 422，其他与 M5 相同
+- [x] 完整流程，一个测试按脚本走：
   1. 交给中控 → 中控以只读方式分派 @claude → 这一轮结束；
   2. 假 Claude 结束后中控被唤醒，输入里有结束通知和回复 → 中控以可写方式分派 @codex，附上 @claude 的运行 → 出确认卡片，会话状态为 waiting；
   3. 通过接口「执行」→ 运行建好，它的 `prompt.md` 是指令加附件；
@@ -61,40 +61,40 @@
   - 发给假服务的请求里，系统提示逐字节不变，后一个请求的消息是前一个的延续；
   - `state.json` 的 `cost_usd` 等于各次 `orchestrator.usage` 之和；
   - @claude、@codex 的 `seen` 没有前移
-- [ ] 卡片：
+- [x] 卡片：
   - 「修改」后，运行用的是改过的指令；
   - 「取消」带原因后中控被唤醒，输入里有这个原因；
   - `ask_user` 出提问卡片，「回答」后中控被唤醒，输入里有回答；
   - 处理过的卡片再处理返回 409；执行前的校验不通过（例如 agent 的权限已经改成只读）时返回 409，卡片还在
-- [ ] `delegate` 的校验：
+- [x] `delegate` 的校验：
   - 权限高于配置、编号不存在、运行没结束、附件超过 5 个、指令超过 8000 字符、参数不是合法 JSON，各返回 `{"error"}`，都没有起运行；
   - `confirm_write = false` 的 agent，直接起可写运行；
   - worktree 会话里 `workdir: "project"` 的可写运行，即使 `confirm_write = false` 也出确认卡片；执行后，运行的 `workdir` 是项目目录
-- [ ] 一个进程：同时唤醒两次，只有一个进程调用模型；处理中途到的新消息，在同一个进程里处理掉（断言它出现在下一次请求里），没有遗漏
-- [ ] 停止：在假服务停顿时停止。断言：
+- [x] 一个进程：同时唤醒两次，只有一个进程调用模型；处理中途到的新消息，在同一个进程里处理掉（断言它出现在下一次请求里），没有遗漏
+- [x] 停止：在假服务停顿时停止。断言：
   - 进程退出，状态为 stopped；
   - 在等的卡片被取消，`orchestrator.resolve` 的 reason 为「停止了中控」；
   - 这次调用按估算记了用量；
   - 之后它分派的运行结束时，不再唤醒它；
   - 再发给中控的消息让它继续，输入里有期间结束的运行
-- [ ] 花费与上限：`cost_usd` 达到上限后不再调用模型，状态为 idle 并带 `error`；改大上限后再发消息，能继续
-- [ ] 出错与修复：
+- [x] 花费与上限：`cost_usd` 达到上限后不再调用模型，状态为 idle 并带 `error`；改大上限后再发消息，能继续
+- [x] 出错与修复：
   - 401 时这一轮结束，`error` 里没有假服务返回的原文，也没有 key；
   - 流中途断开时，自动重试一次；
   - `finish_reason` 为 length 时，不执行工具，回复不进历史；
   - 在执行工具时杀掉进程，下一轮按第 8.2 节补上工具结果（已经建了运行的，补运行编号；没建的，补 error），之后的请求假服务能正常接收；
   - 状态停在 thinking、进程已经不在时，读会话得到 idle 和「中控进程意外退出」；
   - 一轮调用 20 次后停下并提示
-- [ ] 输入与提示：
+- [x] 输入与提示：
   - 系统提示里有 agent 列表，以及按 `allowed_tools` 算出的能否提交、合并（Codex 一律不能）；
   - agent 回复的每一行以「> 」开头，单条超过 4000 字符时截断并注明；
   - 对没结束的运行，`run_status` 带 `note`
-- [ ] 状态与通知：中控 thinking 时会话为 running，有卡片时为 waiting；出卡片和一轮结束时，`/api/stream` 发 `notify`。没有 key 时，`GET /api/orchestrator` 的 `ready` 为 false，`problem` 里有设置方法，响应里没有 key
-- [ ] 真实试跑：Codex 用钥匙串里的真 key 和真实的 CLI，在临时的 `SEBLAND_HOME` 和一次性仓库里做。总花费不超过 0.5 美元，快到时停下来问用户。
+- [x] 状态与通知：中控 thinking 时会话为 running，有卡片时为 waiting；出卡片和一轮结束时，`/api/stream` 发 `notify`。没有 key 时，`GET /api/orchestrator` 的 `ready` 为 false，`problem` 里有设置方法，响应里没有 key
+- [x] 真实试跑：Codex 用钥匙串里的真 key 和真实的 CLI，在临时的 `SEBLAND_HOME` 和一次性仓库里做。总花费不超过 0.5 美元，快到时停下来问用户。
   1. 项目目录模式：交给中控「@claude 出方案，@codex 实现，@claude 验收并提交」，过程中通过接口处理确认卡片。交接里写每一轮的分派、卡片、`Run.git` 的提交、`orchestrator.usage` 的合计和耗时；
   2. worktree 模式：让中控把会话分支合并进 main。确认用的是 `workdir: "project"`，项目目录里的 agent 只有 `Bash(git merge:*)` 就能合并，`Run.git` 记下 main 在合并前后的 HEAD；
   3. `calls.jsonl`、`history.jsonl` 里都搜不到 key；全局配置的 SHA-1 前后一致；没有遗留的进程
-- [ ] `README.md` 只写实际跑过的命令；`grep -rEn 'sk-[A-Za-z0-9]{8,}' src tests README.md` 没有输出；`git diff --stat main...HEAD` 只涉及「负责文件」
+- [x] `README.md` 只写实际跑过的命令；`grep -rEn 'sk-[A-Za-z0-9]{8,}' src tests README.md` 没有输出；`git diff --stat main...HEAD` 只涉及「负责文件」
 
 ## 待确认
 
@@ -110,6 +110,8 @@ Claude 提出的设计：
    - **答复**（2026-12-10）：用户定稿本卡时同意。
 5. **思考历史与结果的依据**：答复 M7-0 卡「待确认」第 9 条，见第 8.2–8.4 节。
    - **答复**（2026-12-10）：用户定稿本卡时同意。
+
+**验收**（2026-12-10，Claude）：对照交接逐条核对「验收」，13 条都有结果、都满足，已勾选并合入 main。改动范围由 Claude 复核，只涉及「负责文件」。交接里「停止时卡片的取消原因」「`delegate` 校验失败返回 `{"error"}`」写得不够具体，Claude 查了测试（`tests/test_m7c_orchestrator.py` 第 312、238 行），确认有断言；其余以交接为准。真实试跑三次共约 0.058 美元（含一次因试跑脚本误判而中止的估算），低于 0.5 美元的上限。在项目目录里只用 `Bash(git merge:*)` 合并，已经实测可行，`docs/client.md` 第 7.1 节随之更新。Codex 加的临时文件 `orchestrator/tool-intent.json`（执行工具时中断后的修复用）已补进第 9.6 节。
 
 ## 交接
 

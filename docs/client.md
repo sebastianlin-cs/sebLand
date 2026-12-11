@@ -265,7 +265,7 @@ codex app-server --listen stdio:// -c 'approval_policy="never"' -c 'sandbox_mode
   - 提交之后，这些改动不再出现在 diff 里（`/diff` 为空）；`changed_files` 照常列出这些文件；提交本身不发 `file.change`（G1）。
 - **项目目录模式**：agent 在项目目录当前的分支上提交。
 - **独立 worktree 模式**：agent 在会话的分支 `sebland/t-<会话编号>` 上提交。合并进 main 要在项目目录里做：main 已经在项目目录签出，worktree 里切不过去；在 worktree 里直接 `git merge`，也合不进 main（G2）。
-  - **交给中控**：中控用 `delegate` 的 `workdir: "project"`，在项目目录里另起一个运行，让 agent 执行 `git merge --ff-only sebland/t-<会话编号>`（第 8.3 节）。这个运行按项目目录拿写锁，每次新开 CLI 会话，以可写方式运行时总要你确认（不受 `confirm_write` 影响）。`Run.git` 记下 main 在合并前后的 HEAD 和合进来的提交。在项目目录里用 `Bash(git merge:*)` 合并，M7-0 没有直接测过，M7c 的真实试跑要确认。
+  - **交给中控**：中控用 `delegate` 的 `workdir: "project"`，在项目目录里另起一个运行，让 agent 执行 `git merge --ff-only sebland/t-<会话编号>`（第 8.3 节）。这个运行按项目目录拿写锁，每次新开 CLI 会话，以可写方式运行时总要你确认（不受 `confirm_write` 影响）。`Run.git` 记下 main 在合并前后的 HEAD 和合进来的提交。在项目目录里只用 `Bash(git merge:*)` 就能合并，M7c 的真实试跑已经确认（2026-12-10）。
   - **直接 @**：在 worktree 里用 `git -C <项目目录> merge --ff-only …` 也能合并，但要一条带项目绝对路径的规则（例如 `Bash(git -C /Users/me/app merge:*)`），而且这个运行不拿项目目录的写锁，改动统计里也看不到（G2）。不建议这样做，改用中控，或者在终端里合并。
   - 项目目录里有同一文件的未提交改动时，git 拒绝合并（退出 1），改动保留；只有无关文件的未提交改动时，快进照常成功，改动也保留（G2）。
 
@@ -687,6 +687,7 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
       turn.lock                           # 同一会话只有一个中控进程
       turn.pid                            # 进程拿到 turn.lock 后写入，停止时用；格式和用法与 runner.pid 相同
       turn.log                            # 中控进程的 stderr
+      tool-intent.json                    # 执行工具期间的临时记录，进程中断后据此修复（第 8.2 节）；执行完就删除
   tasks/...  worktrees/...                # 已有；会话的 worktree 是 worktrees/t-<tid>
 ```
 
@@ -739,7 +740,7 @@ M4b 没有实际触发过 MCP 工具调用和审批请求，这两类的字段�
 | M5 本地服务 | 已完成（2026-12-10），分三张卡：M5a 本地服务与 Claude 对话（`docs/tasks/m5a-serve.md`）、M5b Codex 的对话运行（`docs/tasks/m5b-codex-chat.md`）、M5c 推送流的开销（`docs/tasks/m5c-stream-cost.md`） | M3、M4b |
 | M6 桌面客户端 | 第一版已完成（2026-12-10），先接的是假服务；M5a 之后可以接真实的服务（`docs/tasks/m6-desktop.md`） | 第 9 节契约 |
 | M6b 桌面客户端跟进 | 已完成（2026-12-10）：从 @ 列表选择 agent、未完成的工具调用、继续中断的任务（`docs/tasks/m6b-desktop-followup.md`） | 第 9 节契约 |
-| **M7 中控** | 用 DeepSeek（2026-12-10 选定）。实测卡 M7-0 已完成（2026-12-10），结论已补进第 7.1、8 节（本文 v0.8）。实现分四张卡：M7a provider 与 DeepSeek 适配器（`docs/tasks/m7a-provider.md`）、M7b 中控分派的运行（`docs/tasks/m7b-orchestrated-runs.md`）、M7c 中控循环与接口（`docs/tasks/m7c-orchestrator.md`）、M7d 桌面端的中控（`docs/tasks/m7d-desktop-orchestrator.md`）。M7a、M7b、M7d 可以同时做，M7c 在 M7a、M7b 之后 | M5、M6 |
+| **M7 中控** | 已完成（2026-12-10）。用 DeepSeek（2026-12-10 选定）。实测卡 M7-0 已完成（2026-12-10），结论已补进第 7.1、8 节（本文 v0.8）。实现分四张卡：M7a provider 与 DeepSeek 适配器（`docs/tasks/m7a-provider.md`）、M7b 中控分派的运行（`docs/tasks/m7b-orchestrated-runs.md`）、M7c 中控循环与接口（`docs/tasks/m7c-orchestrator.md`）、M7d 桌面端的中控（`docs/tasks/m7d-desktop-orchestrator.md`）。中控默认不启用，在配置里设 `provider = "deepseek"` 后启用（第 8.6 节） | M5、M6 |
 | 以后 | 手机接续、接入 Gemini 等第三个 CLI、独立 worktree 之外的更多隔离方式 | — |
 
 **M5 + M6 完成时就可以开始用**：打开 app，选项目，@claude 讨论方案、@codex 写代码，实时看到过程，随时停止，改动由你决定是否提交。M7 之后，不选 agent、或者一次选几个，都能让中控按你的话安排先后。
