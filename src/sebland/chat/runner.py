@@ -21,6 +21,7 @@ from sebland.chat.agents import Agents, validate_extra_args
 from sebland.chat.context import REPLY_LIMIT, compose
 from sebland.chat.store import ACTIVE, Problem, Store, append, atomic_write, events, locked, read_json, write_json, write_lock
 from sebland.config import Config
+from sebland.orchestrator.wake import wake
 from sebland.paths import Paths
 from sebland.proc import signal_residual_processes, terminate_process_group
 from sebland.runner import StopRequested, _StopSignal, _process_start_time, _recover_child, _runner_pid
@@ -99,6 +100,12 @@ def _publish_finish(thread: Path, path: Path, run: dict, data: dict, *, recoveri
     if datetime.fromisoformat(thread_info["updated_at"]) < datetime.fromisoformat(run["ended_at"]):
         thread_info["updated_at"] = run["ended_at"]
         write_json(thread / "thread.json", thread_info)
+    state_path = thread / "orchestrator" / "state.json"
+    if run.get("origin") == "orchestrator" and state_path.is_file() and read_json(state_path)["status"] != "stopped":
+        try:
+            wake(Paths(thread.parents[3]), thread)
+        except (OSError, RuntimeError):
+            print("无法唤醒中控，请查看 turn.log", file=sys.stderr)
     (path / "git-before.json").unlink(missing_ok=True)
     (path / "finishing.json").unlink(missing_ok=True)
 

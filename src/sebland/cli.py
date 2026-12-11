@@ -139,6 +139,8 @@ def _parser() -> argparse.ArgumentParser:
     internal.add_argument("id")
     chat = commands.add_parser("_chat")
     chat.add_argument("id")
+    orchestrate = commands.add_parser("_orchestrate")
+    orchestrate.add_argument("id")
     return parser
 
 
@@ -438,15 +440,19 @@ def _manual(args: argparse.Namespace, paths: Paths) -> int:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
+        paths = get_paths()
+        if args.command == "serve":
+            from sebland.serve import serve
+            return serve(paths, ui=args.ui, port=args.port)
+        if args.command == "_orchestrate":
+            from sebland.orchestrator.loop import run_orchestrator
+            run_orchestrator(args.id, paths)
+            return 0
         with warnings.catch_warnings(record=True) as notices:
             warnings.simplefilter("always")
             config = load_config()
         for notice in notices:
             _print_line(f"警告：{notice.message}", file=sys.stderr)
-        paths = get_paths()
-        if args.command == "serve":
-            from sebland.serve import serve
-            return serve(paths, ui=args.ui, port=args.port)
         if args.command == "_chat":
             from sebland.chat.runner import run_chat
             run_chat(args.id, paths, config)

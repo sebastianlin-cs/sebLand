@@ -8,6 +8,7 @@ from sebland.chat import runner
 from sebland.chat.store import ACTIVE, Problem, events
 from sebland.ids import TASK_ID
 from sebland.lock import TaskLockedError, task_lock
+from sebland.orchestrator.loop import view_state
 from sebland.paths import Paths
 from sebland.state import load_state
 
@@ -57,6 +58,9 @@ class ThreadWatch:
         self.active_runs: set[str] = set()
         self.observed_finishes: set[str] = set()
         self.tasks: dict[str, _TaskWatch] = {}
+        self.orchestrator_thinking = False
+        self.orchestrator_text = ""
+        self.orchestrator_notices: list[dict] = []
 
     def _reset(self) -> None:
         self.cursor = 0
@@ -64,6 +68,9 @@ class ThreadWatch:
         self.active_runs.clear()
         self.observed_finishes.clear()
         self.tasks.clear()
+        self.orchestrator_thinking = False
+        self.orchestrator_text = ""
+        self.orchestrator_notices.clear()
 
     def _read_events(self) -> Iterator[dict]:
         for event in events(self.thread, self.cursor):
@@ -122,7 +129,9 @@ class ThreadWatch:
     def poll_runs(self, *, notify: bool) -> tuple[bool, list[dict]]:
         revision = self.revision
         completed = []
+        self.orchestrator_notices.clear()
         for event in self.new_events():
+            self._orchestrator_event(event, notify=notify)
             if event["type"] != "run.status" or event["data"]["status"] in ACTIVE:
                 continue
             if notify and event["run"] not in self.observed_finishes:
@@ -131,6 +140,7 @@ class ThreadWatch:
             self.observed_finishes.discard(event["run"])
         if self.revision != revision:
             completed.clear()
+            self.orchestrator_notices.clear()
 
         running, finished = self.check_runs()
         for run in finished:
@@ -140,6 +150,29 @@ class ThreadWatch:
                 # run.json is written before the terminal event, including during repair.
                 self.observed_finishes.add(run["id"])
         return running, completed
+
+    def _orchestrator_event(self, event: dict, *, notify: bool) -> None:
+        kind, data = event["type"], event["data"]
+        if kind == "message.orchestrator":
+            self.orchestrator_text = data["text"][:200]
+        elif kind == "orchestrator.status":
+            status = data["status"]
+            if notify and self.orchestrator_thinking and status == "idle":
+                self.orchestrator_notices.append({
+                    "title": "中控处理完毕",
+                    "body": data.get("error") or self.orchestrator_text or "中控处理完毕",
+                })
+            self.orchestrator_thinking = status == "thinking"
+            self.orchestrator_text = ""
+        elif notify and kind == "orchestrator.request":
+            request = data["request"]
+            title = "中控等待确认" if request["kind"] == "confirm" else "中控有问题"
+            self.orchestrator_notices.append({
+                "title": title, "body": (request.get("instructions") or request["question"])[:200],
+            })
+
+    def orchestrator(self) -> dict:
+        return view_state(self.thread)
 
     def task_summaries(self) -> dict[str, dict]:
         return {task: value for task, watch in self.tasks.items() if (value := watch.summary()) is not None}

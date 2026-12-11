@@ -109,8 +109,11 @@ class Server(ThreadingHTTPServer):
             if ping:
                 yield b": ping\n\n"
 
-    def _stream_state(self, watches: dict[Path, ThreadWatch], *, notify: bool) -> tuple[dict, list[tuple[str, dict]], dict]:
-        threads, completed, tasks = {}, [], {}
+    def _stream_state(
+        self, watches: dict[Path, ThreadWatch], *, notify: bool,
+    ) -> tuple[dict, list[tuple[str, dict]], dict, list[dict]]:
+        threads, completed, tasks, notices = {}, [], {}, []
+        orchestrator_enabled = self.local.orchestrator_enabled()
         seen = set()
         for path in self.local.store.threads():
             if path not in watches:
@@ -119,30 +122,34 @@ class Server(ThreadingHTTPServer):
             try:
                 running, finished_runs = watch.poll_runs(notify=notify)
                 thread_tasks = watch.task_summaries()
+                orchestrator = watch.orchestrator() if orchestrator_enabled else None
             except FileNotFoundError:
                 if not (path / "thread.json").is_file():
                     continue
                 raise
             seen.add(path)
             status = "idle"
-            if running:
+            if running or (orchestrator and orchestrator["status"] == "thinking"):
                 status = "running"
-            elif any(task["status"] == "waiting_user" for task in thread_tasks.values()):
+            elif (orchestrator and orchestrator["pending"]) or any(
+                task["status"] == "waiting_user" for task in thread_tasks.values()
+            ):
                 status = "waiting"
             threads[path.name] = {"thread": path.name, "project": path.parent.parent.name, "status": status}
             completed.extend((path.name, run) for run in finished_runs)
+            notices.extend({"thread": path.name, **notice} for notice in watch.orchestrator_notices)
             tasks.update(((path.name, tid), task) for tid, task in thread_tasks.items())
         for path in watches.keys() - seen:
             del watches[path]
-        return threads, completed, tasks
+        return threads, completed, tasks, notices
 
     def global_stream(self) -> Iterator[bytes]:
         watches: dict[Path, ThreadWatch] = {}
-        threads, _, tasks = self._stream_state(watches, notify=False)
+        threads, _, tasks, _ = self._stream_state(watches, notify=False)
         for value in threads.values():
             yield _frame("thread.status", value)
         for ping in self.tick():
-            next_threads, completed, next_tasks = self._stream_state(watches, notify=True)
+            next_threads, completed, next_tasks, notices = self._stream_state(watches, notify=True)
             for thread, value in next_threads.items():
                 if value != threads.get(thread):
                     yield _frame("thread.status", value)
@@ -154,6 +161,8 @@ class Server(ThreadingHTTPServer):
                 old = tasks.get(key)
                 if task["status"] == "waiting_user" and (old is None or old["status"] != "waiting_user"):
                     yield _frame("notify", {"thread": key[0], "title": task["title"], "body": "任务在等你"})
+            for notice in notices:
+                yield _frame("notify", notice)
             threads, tasks = next_threads, next_tasks
             if ping:
                 yield b": ping\n\n"
@@ -281,6 +290,12 @@ class Handler(BaseHTTPRequestHandler):
                     return 200, local.history(local.store.thread(tid), after, limit)
                 case "POST", ["threads", tid, "messages"]:
                     return 202, local.message(local.store.thread(tid), body)
+                case "GET", ["orchestrator"]:
+                    return 200, local.orchestrator_info()
+                case "POST", ["threads", tid, "orchestrator", "requests", ref]:
+                    return 200, local.resolve_orchestrator_request(local.store.thread(tid), ref, body)
+                case "POST", ["threads", tid, "orchestrator", "stop"]:
+                    return 200, local.stop_orchestrator(local.store.thread(tid))
                 case "GET", ["runs", rid]:
                     return 200, runner.read_run(local.store.run(rid))
                 case "POST", ["runs", rid, "stop"]:

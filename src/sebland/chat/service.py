@@ -2,6 +2,8 @@
 
 import re
 import shutil
+import tomllib
+from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
 
@@ -11,6 +13,12 @@ from sebland.chat import git, runner
 from sebland.chat.agents import Agents
 from sebland.chat.context import PROMPT_LIMIT
 from sebland.chat.store import ACTIVE, Problem, Store, append, events, locked, new_directory, read_json, write_json, write_lock
+from sebland.config import OrchestratorConfig, load_config
+from sebland.orchestrator import loop
+from sebland.orchestrator.deepseek import read_key
+from sebland.orchestrator.provider import ProviderError
+from sebland.orchestrator.tools import Tools, read_state, save_state
+from sebland.orchestrator.wake import wake
 from sebland.paths import Paths
 from sebland.state import STAGES, now_iso
 
@@ -91,10 +99,14 @@ class LocalService:
         return value
 
     def delete_project(self, path: Path) -> None:
-        for thread in self.store.threads(path):
-            if self.active(thread):
-                raise Problem(409, "项目还有未结束的运行")
-        shutil.rmtree(path)
+        with ExitStack() as locks:
+            for thread in sorted(self.store.threads(path)):
+                locks.enter_context(locked(thread / "thread.lock"))
+                if self.active(thread, under_lock=True):
+                    raise Problem(409, "项目还有未结束的运行")
+                if loop.turn_active(thread):
+                    raise Problem(409, "项目的中控还在处理")
+            shutil.rmtree(path)
 
     def thread(self, path: Path) -> dict:
         value = read_json(path / "thread.json")
@@ -109,11 +121,13 @@ class LocalService:
                     raise
                 stale = True
             view_agents[name] = {"session": entry["session"], "config_hash": entry["config_hash"], "stale": stale}
-        status = self.thread_status(path)
+        orchestrator = loop.view_state(path) if self.orchestrator_enabled() else None
+        status = self.thread_status(path, orchestrator)
         current = read_json(path / "thread.json")
         return {
             **{key: val for key, val in value.items() if key != "worktree_base"},
             "updated_at": current["updated_at"], "status": status, "agents": view_agents,
+            "orchestrator": orchestrator,
         }
 
     def list_threads(self, project: Path) -> list[dict]:
@@ -135,10 +149,12 @@ class LocalService:
                 active.append(run)
         return active
 
-    def thread_status(self, thread: Path) -> str:
-        if self.active(thread):
+    def thread_status(self, thread: Path, orchestrator: dict | None) -> str:
+        if self.active(thread) or (orchestrator and orchestrator["status"] == "thinking"):
             return "running"
-        if any(item["status"] == "waiting_user" for item in self.task_summaries(thread).values()):
+        if (orchestrator and orchestrator["pending"]) or any(
+            item["status"] == "waiting_user" for item in self.task_summaries(thread).values()
+        ):
             return "waiting"
         return "idle"
 
@@ -151,6 +167,8 @@ class LocalService:
             if "mode" in body and mode(body) != value["mode"]:
                 if self.active(path, under_lock=True):
                     raise Problem(409, "会话还有未结束的运行")
+                if loop.turn_active(path):
+                    raise Problem(409, "中控还在处理这个会话")
                 if value["mode"] == "worktree":
                     raise Problem(409, "不能从 worktree 切回项目目录")
                 updates.update(mode="worktree", workdir=None)
@@ -185,11 +203,25 @@ class LocalService:
             raise Problem(422, f"消息不能超过 {PROMPT_LIMIT} 个字符")
         self.agents.ensure_defaults()
         names = list(dict.fromkeys(strings(body, "to"))) if "to" in body else []
-        if not names:
+        to_orchestrator = len(names) != 1 and self.orchestrator_enabled()
+        if not names and not to_orchestrator:
             raise Problem(422, "请用 @ 选择 agent")
         available = self.agents.names()
         if unknown := [name for name in names if name not in available]:
             raise Problem(422, f"agent 不存在：{'、'.join(unknown)}；可用名字：{'、'.join(available)}")
+        if to_orchestrator:
+            with locked(path / "thread.lock"):
+                info = read_json(path / "thread.json")
+                info["updated_at"] = now_iso()
+                write_json(path / "thread.json", info)
+                cursor = append(path, "message.user", text=text, targets=names, orchestrator=True)
+                state = read_state(path)
+                if state["status"] == "stopped":
+                    loop.set_status(path, state, "idle")
+                else:
+                    save_state(path, state)
+            self._wake_orchestrator(path)
+            return {"cursor": cursor, "runs": [], "orchestrator": True}
         selected = [self.agents.read(name) for name in names]
 
         with locked(path / "thread.lock"):
@@ -216,6 +248,62 @@ class LocalService:
             if startup_error is not None:
                 raise startup_error
         return {"cursor": cursor, "runs": [run for _, run in runs]}
+
+    def _orchestrator_settings(self) -> tuple[OrchestratorConfig, str | None]:
+        try:
+            return load_config(self.paths.config).orchestrator, None
+        except ValueError as exc:
+            # A readable provider selection still routes messages when another setting is invalid.
+            provider = ""
+            try:
+                with self.paths.config.open("rb") as stream:
+                    raw = tomllib.load(stream).get("orchestrator", {})
+                if isinstance(raw, dict) and raw.get("provider") == "deepseek":
+                    provider = "deepseek"
+            except (FileNotFoundError, ValueError):
+                pass
+            return OrchestratorConfig(provider=provider), str(exc)
+
+    def orchestrator_enabled(self) -> bool:
+        config, _ = self._orchestrator_settings()
+        return bool(config.provider)
+
+    def orchestrator_info(self) -> dict:
+        config, problem = self._orchestrator_settings()
+        ready = False
+        if config.provider and problem is None:
+            try:
+                read_key(config)
+                ready = True
+            except ProviderError as exc:
+                problem = str(exc)
+        return {
+            "enabled": bool(config.provider), "provider": config.provider, "model": config.model,
+            "ready": ready, "problem": problem, "max_cost_usd_per_thread": config.max_cost_usd_per_thread,
+        }
+
+    def _wake_orchestrator(self, path: Path) -> None:
+        try:
+            wake(self.paths, path)
+        except BackgroundStartError:
+            with locked(path / "thread.lock"):
+                state = read_state(path)
+                if state["status"] != "stopped" and not loop.turn_active(path):
+                    loop.set_status(path, state, "idle", "无法启动中控，请查看 turn.log")
+
+    def resolve_orchestrator_request(self, path: Path, ref: str, body: dict) -> dict:
+        if not self.orchestrator_enabled():
+            raise Problem(409, "中控未启用")
+        result, resume = Tools(self.paths, path).resolve(ref, body)
+        if resume:
+            self._wake_orchestrator(path)
+        return result
+
+    def stop_orchestrator(self, path: Path) -> dict:
+        if not self.orchestrator_enabled():
+            raise Problem(409, "中控未启用")
+        loop.stop(path)
+        return self.thread(path)
 
     def create_task(self, thread: Path, project: dict, text: str) -> dict:
         if not (project["accept"] or "").strip():

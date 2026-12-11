@@ -138,11 +138,11 @@ uv run sebland serve
 
 ### 中控（M7，开发中）
 
-在 `~/.sebland/config.toml` 中用 `[orchestrator]` 配置中控的模型服务。M7a 提供 DeepSeek 适配器，中控循环和桌面入口由后续 M7 任务接入。以下为默认值。
+在 `~/.sebland/config.toml` 的 `[orchestrator]` 中将 `provider` 设为 `"deepseek"` 即可启用中控。以下为默认值。
 
 ```toml
 [orchestrator]
-provider = ""  # 中控接入后，改为 "deepseek" 启用
+provider = ""  # 改为 "deepseek" 启用中控
 model = "deepseek-v4-pro"
 api_key_env = "DEEPSEEK_API_KEY"
 base_url = "https://api.deepseek.com"
@@ -161,6 +161,10 @@ price_output = 3.96
 ```sh
 security add-generic-password -a deepseek -s sebland-deepseek -w
 ```
+
+启动本地服务后，可用 `GET /api/orchestrator` 查看中控是否就绪。中控启用时，发送消息只选一个 agent 会直接发给它，没选或选了两个及以上会交给中控。中控可以按顺序分派 agent、附上前一轮的回复，并用卡片等待你确认可写运行或回答问题。
+
+点「停止中控」会停止模型调用并取消待处理卡片，已分派的 agent 运行会继续。再发一条交给中控的消息即可恢复处理。中控按配置的单价估算费用，超时、流中断和手动停止时也会估算用量。每次调用前检查会话费用，达到 `max_cost_usd_per_thread` 后等待你提高上限并再次发消息。设为 `0` 表示不限，实际费用最多可能超出上限一次调用的金额。
 
 ### M2 人工介入与恢复
 

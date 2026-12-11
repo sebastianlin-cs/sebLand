@@ -2,11 +2,12 @@
 
 import json
 from collections import deque
+from collections.abc import Callable
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from time import sleep
 
 
@@ -16,6 +17,7 @@ class Stream:
     disconnect_after: int | None = None
     pause_after: dict[int, float] = field(default_factory=dict)
     headers: dict[str, str] = field(default_factory=dict)
+    wait_after: dict[int, Event] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,7 @@ class FakeDeepSeek:
 
 
 @contextmanager
-def fake_deepseek(*responses: Stream | Error | Redirect):
+def fake_deepseek(*responses: Stream | Error | Redirect | Callable[[Request], Stream | Error | Redirect]):
     script = deque(responses)
     requests = []
     lock = Lock()
@@ -65,6 +67,8 @@ def fake_deepseek(*responses: Stream | Error | Redirect):
             with lock:
                 requests.append(request)
                 reply = script.popleft() if script else Error(500, "假服务已用完安排的响应")
+            if callable(reply):
+                reply = reply(request)
             self.close_connection = True
             with suppress(OSError):
                 if isinstance(reply, Stream):
@@ -101,6 +105,8 @@ def fake_deepseek(*responses: Stream | Error | Redirect):
                     return
                 if number in reply.pause_after:
                     sleep(reply.pause_after[number])
+                if number in reply.wait_after:
+                    reply.wait_after[number].wait(timeout=5)
             self.wfile.write(b"0\r\n\r\n")
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
