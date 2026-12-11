@@ -15,7 +15,7 @@
 
 sebland 是一个在 Mac 上运行的命令行工具。它把一次需求拆成三个阶段：**design**（Claude Code 出方案）→ **implement**（Codex CLI 改代码）→ **verify**（sebland 自己执行验收命令）。阶段之间只通过任务目录里的文件交接，状态可以随时从终端查看。
 
-下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（v0.9，接口已定稿）。
+下一阶段在此基础上做一个本地桌面客户端：用对话的方式、通过 @ 指挥多个 agent 协作，并有一个中控 agent 负责分派。设计见 [`docs/client.md`](client.md)（v0.10；v0.10 的改动是草稿，待用户定稿 M7f 卡）。
 
 **不做**：常驻服务、sebland 自动合并到主分支（要合并时由你操作，或者交给你指定的 agent，见 `docs/client.md` 第 7 节）、多用户、Windows/Linux 支持、第三方 Python 依赖（测试用的 pytest 除外；中控用的 DeepSeek 接口与 OpenAI 兼容，用标准库直接调）。图形界面原先不做，现在由桌面客户端提供（见 `docs/client.md`）；npm 依赖只放在 `desktop/` 目录下。
 
