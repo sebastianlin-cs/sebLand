@@ -1,6 +1,6 @@
 # M8a · 切换会话保留草稿
 
-- **状态**：进行中
+- **状态**：待验收
 - **负责 agent**：Codex（草稿）
 - **分支 / worktree**：`codex/m8a-drafts` · `/Users/xinjielin/.codex/worktrees/m8a-drafts/sebLand`
 - **依据**：用户 2026-12-18 自由迭代授权，`docs/client.md` §6.1、9.3、10
@@ -30,3 +30,9 @@
 无。
 
 ## 交接
+
+- **分支与提交**：`codex/m8a-drafts`，`/Users/xinjielin/.codex/worktrees/m8a-drafts/sebLand`，从 `2c5c28d` 开始，代码与本卡一起提交。
+- **改动**：草稿、显式收件人、发送锁和错误按会话编号保存在当前窗口的内存里。切走后请求照常完成。发送成功清空原会话，失败保留输入并允许重试。侧栏可用 `useHasDraft(thread)` 显示草稿标记。
+- **验收 1**：在 `desktop/` 执行 `npm test -- tests/drafts.test.ts`，先写测试时因尚未创建 `drafts.ts` 无法加载，补实现后 4/4 通过。验证同文不同 @ 选择和手动收件人、发送中切换禁止重发且不影响其他会话、失败后保留草稿和错误并可重试、草稿提示仅随本会话变化。
+- **验收 2**：在 `desktop/` 执行 `npm ci --prefer-offline --no-audit --no-fund`、`npm run typecheck`、`npm test`（5 个文件共 45 项通过）、`npm run build` 均成功。安装有既有依赖弃用及安装脚本提示。仓库根目录执行 `git diff --check` 和 `git diff --cached --check` 均通过。
+- **未完成 / 下一步**：刷新页面或关闭窗口后不保留草稿。未使用真实服务或手工操作桌面界面。由 M8 集成后试跑侧栏与跨项目切换。

@@ -1,23 +1,18 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { api, displayError } from './lib/api'
+import { api } from './lib/api'
 import type { Agent, OrchestratorConfig, SendResult } from './lib/contracts'
 import { backspaceMention, editDraft, isTaskMessage, messagePayload, routeMessage, selectMention, textareaEdit, updateMentionQuery } from './lib/mentions'
-import type { Draft } from './lib/mentions'
+import { useThreadDraft } from './lib/drafts'
 import { ErrorLine } from './Dialogs'
-
-const emptyDraft: Draft = { text: '', mentions: [] }
 
 export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
   thread: string; agents: Agent[]; lastAgent?: string; models: ReadonlyMap<string, string>
   orchestrator: OrchestratorConfig | null
 }) {
-  const [draft, setDraft] = useState(emptyDraft)
-  const [recipient, setRecipient] = useState('')
+  const { draft, recipient, busy, error, edit: update, send } = useThreadDraft(thread)
   const [highlight, setHighlight] = useState(0)
   const [query, setQuery] = useState<{ start: number; end: number } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const input = useRef<HTMLTextAreaElement>(null)
   const backdrop = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -33,7 +28,12 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
   const selected = suggestions[Math.min(highlight, suggestions.length - 1)]
   const canSend = !!draft.text.trim() && !busy && (task || route.kind !== 'unaddressed')
 
-  useEffect(() => { if (!busy) input.current?.focus({ preventScroll: true }) }, [busy])
+  useEffect(() => {
+    const field = input.current
+    if (busy || !field) return
+    field.focus({ preventScroll: true })
+    field.setSelectionRange(field.value.length, field.value.length)
+  }, [busy])
   useLayoutEffect(() => {
     if (nextCaret.current !== null) {
       input.current?.focus({ preventScroll: true })
@@ -74,7 +74,7 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
     const edit = textareaEdit(draft.text, field.value, field.selectionEnd, selection.current)
     selection.current = undefined
     const next = editDraft(draft, edit)
-    setDraft(next)
+    update({ draft: next })
     setQuery(isTaskMessage(next.text) ? null : updateMentionQuery(query, edit, (event.nativeEvent as InputEvent).inputType ?? ''))
     setHighlight(0)
   }
@@ -82,25 +82,15 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
   function complete(agent: Agent) {
     if (!query) return
     nextCaret.current = query.start + agent.name.length + 1
-    setDraft(selectMention(draft, query, agent.name))
+    update({ draft: selectMention(draft, query, agent.name) })
     setQuery(null)
   }
 
-  async function send(event?: FormEvent) {
+  function submit(event?: FormEvent) {
     event?.preventDefault()
     if (!canSend) return
-    setBusy(true)
-    setError('')
-    try {
-      await api<SendResult>(`/threads/${thread}/messages`, 'POST', messagePayload(draft, currentRecipient, orchestrator))
-      setDraft(emptyDraft)
-      setRecipient('')
-      setQuery(null)
-    } catch (failure) {
-      setError(displayError(failure))
-    } finally {
-      setBusy(false)
-    }
+    setQuery(null)
+    void send(() => api<SendResult>(`/threads/${thread}/messages`, 'POST', messagePayload(draft, currentRecipient, orchestrator)))
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -111,7 +101,7 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
       if (next) {
         event.preventDefault()
         nextCaret.current = selectionStart - (draft.text.length - next.text.length)
-        setDraft(next)
+        update({ draft: next })
         setQuery(null)
         return
       }
@@ -136,15 +126,16 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
     }
     if (event.key === 'Enter' && (!event.shiftKey && (!task || event.metaKey || event.ctrlKey))) {
       event.preventDefault()
-      void send()
+      submit()
     }
   }
 
   return (
-    <form className="composer" onSubmit={(event) => void send(event)}>
+    <form className="composer" onSubmit={submit}>
       <div className="composer-meta">
         {task ? <span><code>/task 标题</code> 写在首行，其余各行填写目标</span>
-          : route.kind === 'default' ? <label>{route.label} <select value={currentRecipient} onChange={(event) => setRecipient(event.target.value)}>
+          : route.kind === 'default' ? <label>{route.label} <select value={currentRecipient} disabled={busy}
+                onChange={(event) => update({ recipient: event.target.value })}>
                 {agents.map(({ name, title }) => <option key={name} value={name}>@{name} · {title}</option>)}
               </select></label>
             : <><span>{route.label}</span>{route.problem && <p className="warning">{route.problem}</p>}</>}
