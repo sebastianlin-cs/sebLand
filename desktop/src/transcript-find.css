@@ -1,0 +1,20 @@
+button.quiet.transcript-find-trigger, .transcript-find button.quiet {
+  display: grid; place-items: center; width: 2.2rem; flex: none; padding: 0;
+}
+button.transcript-find-trigger[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+.transcript-find-trigger svg, .transcript-find svg {
+  width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor;
+  stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65;
+}
+.workbench-header:has(.transcript-find) { position: relative; padding-bottom: 4.3rem; }
+.transcript-find {
+  position: absolute; bottom: .8rem; right: clamp(1rem, 2.7vw, 2rem);
+  width: min(28rem, calc(100% - 2rem)); display: flex; gap: .2rem; align-items: center;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--sheet); padding: .2rem;
+}
+.transcript-find:focus-within { border-color: var(--accent); }
+.transcript-find input { min-width: 0; flex: 1; padding: .3rem .5rem; border: none; outline: none; caret-color: var(--accent); }
+.transcript-find span { font-size: .86rem; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.transcript-find span:not(:empty) { margin-right: .25rem; }
+::highlight(transcript-match) { background-color: #f7dfa2; color: #30250c; }
+::highlight(transcript-current) { background-color: #235747; color: white; }
