@@ -399,22 +399,22 @@ export function App() {
       {(overlay?.kind === 'add' || overlay?.kind === 'new') &&
         <Dialog title={overlay.kind === 'add' ? '添加项目' : '新建会话'} close={() => { if (!pending) dismiss() }}>
           <form className="form" onSubmit={(event) => void submit(event)}>
-            {overlay?.kind === 'add' ? <label>文件夹路径<input autoFocus name="path" required placeholder="/Users/…/项目" /></label>
+            {overlay.kind === 'add' ? <label>文件夹路径<input data-initial-focus name="path" required placeholder="/Users/…/项目" /></label>
               : <><p className="path" title={overlay.project.path}>{overlay.project.name} · {overlay.project.path}</p>
-                <label>标题<input autoFocus name="title" placeholder={defaultTitle(threads, overlay.project.id)} /></label>
+                <label>标题<input data-initial-focus name="title" placeholder={defaultTitle(threads, overlay.project.id)} /></label>
                 <label className="check"><input type="checkbox" name="isolated" aria-describedby="worktree-hint" />使用独立 worktree</label>
                 <small id="worktree-hint" className="muted">默认在项目目录工作。勾选后，首次运行从当前 HEAD 创建新分支，不带入未提交的改动。此会话无法切回项目目录。</small>
               </>}
             <ErrorLine>{formError}</ErrorLine>
             <footer className="dialog-actions">
               <button type="button" disabled={pending} onClick={dismiss}>取消</button>
-              <button className="primary" disabled={pending}>{overlay?.kind === 'add' ? '添加' : '创建会话'}</button>
+              <button className="primary" disabled={pending}>{overlay.kind === 'add' ? '添加' : '创建会话'}</button>
             </footer>
           </form>
         </Dialog>}
       {overlay?.kind === 'library' && <SessionLibrary index={index} initial={overlay.section} pick={pick}
         close={dismiss} busy={activity.busy} errors={activity.errors} />}
-      {overlay?.kind === 'hide' && <HideItem item={overlay.item} threads={threads} hide={workspace.hide} close={dismiss} />}
+      {overlay?.kind === 'hide' && <HideItem item={overlay.item} verify={activity.verifyThreads} hide={workspace.hide} close={dismiss} />}
       {overlay?.kind === 'rename' && <RenameThread thread={overlay.thread} saved={replaceThread} close={dismiss} />}
       {overlay?.kind === 'project' && <ProjectSettings project={overlay.project} close={dismiss}
         saved={(next) => setProjects((items) => items.map((item) => item.id === next.id ? next : item))} />}

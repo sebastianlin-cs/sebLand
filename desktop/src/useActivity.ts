@@ -42,9 +42,19 @@ export function useActivity(projects: Project[], opened: boolean, loading: boole
     mergeThreads([thread], ticket)
   }
 
+  // A cached list may be partial after startup or stale after a background run.
+  async function verifyThreads(item: Thread | Project, signal: AbortSignal) {
+    const ticket = reads.start()
+    const next = 'project' in item
+      ? [await api<Thread>(`/threads/${item.id}`, 'GET', undefined, signal)]
+      : (await api<{ threads: Thread[] }>(`/projects/${item.id}/threads`, 'GET', undefined, signal)).threads
+    if (signal.aborted) throw new Error('已取消检查')
+    mergeThreads(next, ticket)
+    return next
+  }
+
   async function readList(project: Project, resource: 'tasks' | 'threads') {
     const key = `${project.id}/${resource}`
-    let first: string | undefined
     const ticket = reads.start()
     const signal = lifetime.current.signal
     try {
@@ -52,7 +62,6 @@ export function useActivity(projects: Project[], opened: boolean, loading: boole
       if (resource === 'threads') {
         const { threads } = await api<{ threads: Thread[] }>(path, 'GET', undefined, signal)
         if (signal.aborted || !reads.accept(key, ticket)) return
-        first = threads[0]?.id
         mergeThreads(threads, ticket)
       } else {
         const { tasks } = await api<{ tasks: TaskSummary[] }>(path, 'GET', undefined, signal)
@@ -60,7 +69,6 @@ export function useActivity(projects: Project[], opened: boolean, loading: boole
         setTasks((current) => ({ ...current, [project.id]: tasks }))
       }
       setErrors((current) => current[key] ? { ...current, [key]: '' } : current)
-      return first
     } catch (failure) {
       if (signal.aborted || !reads.accept(key, ticket)) return
       const label = resource === 'threads' ? '会话' : '流水线'
@@ -129,7 +137,7 @@ export function useActivity(projects: Project[], opened: boolean, loading: boole
 
   return {
     rows, threads, tasks, busy, errors: Object.values(errors).filter(Boolean),
-    refresh, syncThread, changed, replaceThread: (next: Thread) => mergeThreads([next]),
+    refresh, verifyThreads, syncThread, changed, replaceThread: (next: Thread) => mergeThreads([next]),
     loadThreads: (project: Project) => readList(project, 'threads'),
     refreshTasks: (project: Project) => readList(project, 'tasks'),
   }

@@ -38,7 +38,11 @@ export function workspaceIndex(projects: Project[], threads: Thread[], prefs: Wo
     return { project, thread: thread?.id ?? null }
   }
   function valid(view: View) {
-    return available.has(view.project) && (!view.thread || byId.get(view.thread)?.project === view.project)
+    return available.has(view.project) && (view.thread ? byId.get(view.thread)?.project === view.project : !resume(view.project).thread)
+  }
+  function resolve(selected: View | null): View | null {
+    if (selected && available.has(selected.project)) return valid(selected) ? selected : resume(selected.project)
+    return first ? resume(first.id) : null
   }
   function showActivity(row: Activity) {
     // Hiding an idle chat never suppresses a request, task, failure or later background run.
@@ -47,7 +51,7 @@ export function workspaceIndex(projects: Project[], threads: Thread[], prefs: Wo
   }
   const first = visible.find((p) => p.id === prefs.lastProject) ?? visible[0]
   return {
-    ordered, visible, recent, valid, resume, showActivity, first: first && resume(first.id),
+    ordered, visible, recent, valid, resume, showActivity, resolve,
     closed: ordered.filter((item) => closed.has(item.id)),
     archived: threads.filter((item) => archived.has(item.id)).sort((a, b) =>
       Date.parse(b.updated_at) - Date.parse(a.updated_at) || a.id.localeCompare(b.id)),
@@ -66,9 +70,25 @@ export function remember(prefs: WorkspacePrefs, next: View): WorkspacePrefs {
   }
 }
 
+function sameView(a: View | null, b: View) {
+  return a?.project === b.project && a.thread === b.thread
+}
+
+// Removing a project can turn A → B → A into A → A, trapping Back on the current page.
+export function historyFor(trail: History, view: View | null, index: WorkspaceIndex): History {
+  function filter(entries: View[]) {
+    const kept: View[] = []
+    for (const entry of entries) {
+      if (index.valid(entry) && !sameView(kept.at(-1) ?? view, entry)) kept.push(entry)
+    }
+    return kept
+  }
+  return { back: filter(trail.back), forward: filter(trail.forward) }
+}
+
 // Never replay an old confirmation focus or reopen something from the archive via Back.
 export function navigate(history: History, current: View | null, next: View, direction?: Direction): History {
-  if (!current?.thread || (current.project === next.project && current.thread === next.thread)) return history
+  if (!current || sameView(current, next)) return history
   const entry = { project: current.project, thread: current.thread }
   if (direction === 'back') return { back: history.back.slice(1), forward: [entry, ...history.forward] }
   return { back: [entry, ...history.back].slice(0, 80), forward: direction ? history.forward.slice(1) : [] }

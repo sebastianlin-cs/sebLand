@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
-import { findText, moveHit, refreshHits, textBlocks } from './lib/transcriptFind'
+import { findText, maxFindLength, moveHit, refreshHits, textBlocks } from './lib/transcriptFind'
 import './transcript-find.css'
 
 type Props = { viewport: RefObject<HTMLDivElement | null>; revision: unknown }
@@ -72,7 +72,7 @@ function SearchBar({ viewport, revision, close }: Props & { close(): void }) {
   }
 
   return <div className="transcript-find" role="search" aria-label="会话内容">
-    <input autoFocus aria-label="在当前会话中查找" placeholder="在当前会话中查找" value={query}
+    <input autoFocus maxLength={maxFindLength} aria-label="在当前会话中查找" placeholder="在当前会话中查找" value={query}
       onChange={(event) => {
         setQuery(event.target.value)
         setResults({ hits: [], index: 0 })

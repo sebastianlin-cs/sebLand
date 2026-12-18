@@ -5,6 +5,10 @@ import { TranscriptFind } from '../src/TranscriptFind'
 import { findText, moveHit, refreshHits } from '../src/lib/transcriptFind'
 
 describe('会话内查找', () => {
+  it('粘贴超长日志不会触发正则构造异常', () => {
+    expect(findText([[{ data: 'hello' }]], 'a'.repeat(32768))).toEqual([])
+  })
+
   it('入口提供查找快捷键且默认关闭', () => {
     const html = renderToStaticMarkup(createElement(TranscriptFind, { viewport: { current: null }, revision: [] }))
     expect(html).toContain('aria-keyshortcuts="Meta+F Control+F"')

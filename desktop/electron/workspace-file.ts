@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { checkedPrefs, emptyPrefs } from './workspace-prefs.js'
 
 // Match the backend's resolved home even before the first project creates the directory.
@@ -19,7 +19,9 @@ function canonicalHome(path: string): string {
 export function workspaceFile(userData: string, env: NodeJS.ProcessEnv, dev: boolean) {
   const backend = env.SEBLAND_DESKTOP_BACKEND || (dev ? 'sebland-mock' : 'sebland')
   const home = env.SEBLAND_HOME || '~/.sebland'
-  const directory = resolve(home.replace(/^~(?=\/|$)/, () => env.HOME || homedir()))
+  const expanded = home.replace(/^~(?=\/|$)/, () => env.HOME || homedir())
+  // Preserve '..' until the symlink preceding it has been resolved, as pathlib does.
+  const directory = isAbsolute(expanded) ? expanded : process.cwd() + '/' + expanded
   const source = basename(backend) === 'sebland-mock' ? 'mock' : dev ? 'dev' : 'desktop'
   const namespace = createHash('sha256').update(canonicalHome(directory)).digest('hex').slice(0, 24)
   const file = join(userData, `workspace-v1-${source}-${namespace}.json`)

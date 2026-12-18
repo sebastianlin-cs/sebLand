@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Project, Thread } from './lib/contracts'
 import { emptyPrefs, loadWorkspacePrefs, saveWorkspacePrefs } from './lib/preferences'
-import { moveProject, navigate, remember, toggleId, workspaceIndex } from './lib/workspace'
+import { historyFor, moveProject, navigate, remember, toggleId, workspaceIndex } from './lib/workspace'
 import type { Direction, History, View } from './lib/workspace'
 
 export function useWorkspace(projects: Project[], threads: Thread[], loading: boolean) {
@@ -12,8 +12,8 @@ export function useWorkspace(projects: Project[], threads: Thread[], loading: bo
   const [trail, setTrail] = useState<History>({ back: [], forward: [] })
   const index = useMemo(() => workspaceIndex(projects, threads, prefs), [projects, threads, prefs])
   const ready = !loading && storage !== 'loading'
-  const view = ready ? (selected && index.valid(selected) ? selected : index.first ?? null) : null
-  const history = { back: trail.back.filter(index.valid), forward: trail.forward.filter(index.valid) }
+  const view = ready ? index.resolve(selected) : null
+  const history = historyFor(trail, view, index)
 
   useEffect(() => {
     let live = true
@@ -34,36 +34,40 @@ export function useWorkspace(projects: Project[], threads: Thread[], loading: bo
     if (view && view !== selected) select(view)
   }, [view, selected])
 
-  function apply(next: typeof prefs, current = view) {
-    if (current && !next.closed.includes(current.project) && !next.archived.includes(current.thread ?? '')) {
-      next = { ...next, lastProject: current.project }
-      if (current.thread) next.lastThreads = { ...next.lastThreads, [current.project]: current.thread }
-    }
+  function apply(next: typeof prefs) {
     setPrefs(next)
     if (storage !== 'ready') return
     void saveWorkspacePrefs(next).then(() => setWarning(''),
       () => setWarning('工作区偏好未能保存，下次更改时会重试。'))
   }
 
+  // Preserve the original choice even when the first action is to switch away or reorder.
+  const current = view ? { ...prefs, lastProject: view.project, lastThreads: view.thread
+    ? { ...prefs.lastThreads, [view.project]: view.thread } : prefs.lastThreads } : prefs
+
   function open(next: View, direction?: Direction) {
     setTrail(navigate(history, view, next, direction))
     select(next)
-    apply(remember(prefs, next), next)
+    const saved = remember(current, next)
+    if (!projects.some((project) => project.id === next.project)) {
+      saved.projectOrder = [...index.ordered.map((p) => p.id), next.project]
+    }
+    apply(saved)
   }
 
   function hide(target: Project | Thread) {
     const isThread = 'project' in target
     const next = isThread
-      ? { ...prefs, archived: [target.id, ...prefs.archived], pinned: prefs.pinned.filter((id) => id !== target.id) }
-      : { ...prefs, closed: [target.id, ...prefs.closed] }
+      ? { ...current, archived: [target.id, ...prefs.archived], pinned: prefs.pinned.filter((id) => id !== target.id) }
+      : { ...current, closed: [target.id, ...prefs.closed] }
     const remaining = workspaceIndex(projects, threads, next)
     const back = history.back.filter(remaining.valid)
     const forward = history.forward.filter(remaining.valid)
     if (view && !remaining.valid(view)) {
-      const fallback = back[0] ?? remaining.first
-      select(fallback ?? null)
+      const fallback = back[0] ?? remaining.resolve(view)
+      select(fallback)
       setTrail({ back: back.slice(1), forward })
-      apply(fallback ? remember(next, fallback) : next, fallback ?? null)
+      apply(fallback ? remember(next, fallback) : next)
     } else {
       setTrail({ back, forward })
       apply(next)
@@ -72,12 +76,12 @@ export function useWorkspace(projects: Project[], threads: Thread[], loading: bo
 
   return {
     index, prefs, ready, warning, view, history, hide, open,
-    toggle: (project: Project) => apply({ ...prefs, collapsed: toggleId(prefs.collapsed, project.id) }),
-    pin: (thread: Thread) => apply({ ...prefs, pinned: toggleId(prefs.pinned, thread.id) }),
+    toggle: (project: Project) => apply({ ...current, collapsed: toggleId(prefs.collapsed, project.id) }),
+    pin: (thread: Thread) => apply({ ...current, pinned: toggleId(prefs.pinned, thread.id) }),
     move(project: Project, delta: -1 | 1) {
       const order = moveProject(index.visible, project.id, delta)
       let i = 0
-      apply({ ...prefs, projectOrder: index.ordered.map((p) => prefs.closed.includes(p.id) ? p.id : order[i++]) })
+      apply({ ...current, projectOrder: index.ordered.map((p) => prefs.closed.includes(p.id) ? p.id : order[i++]) })
     },
   }
 }

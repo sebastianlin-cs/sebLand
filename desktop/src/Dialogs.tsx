@@ -9,6 +9,8 @@ export function Dialog({ title, close, children, className }: { title: string; c
   useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
+    // React's autoFocus runs before showModal, while controls are still inert.
+    dialog.querySelector<HTMLInputElement>('[data-initial-focus]')?.focus()
     return () => dialog.close()
   }, [])
   return (

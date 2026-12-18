@@ -35,9 +35,11 @@ export function textBlocks(viewport: HTMLElement) {
 type Hit<T> = { startContainer: T; startOffset: number; endContainer: T; endOffset: number }
 
 // Keep the original UTF-16 offsets. Lowercasing the string can change its length (e.g. İ).
+export const maxFindLength = 4096
+
 export function findText<T extends Pick<Text, 'data'>>(blocks: T[][], query: string) {
   const hits: Hit<T>[] = []
-  if (!query.trim()) return hits
+  if (query.length > maxFindLength || !query.trim()) return hits
   const literal = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
   for (const nodes of blocks) {
     const text = nodes.map((node) => node.data).join('')

@@ -74,6 +74,15 @@ describe('Electron 偏好存储', () => {
     expect(await workspaceFile(directory, symlinkEnv, false).load()).toEqual(emptyPrefs())
   })
 
+  it('按后端顺序先解析软链再处理上级目录', async () => {
+    const target = join(directory, 'nested', 'child')
+    await mkdir(target, { recursive: true })
+    await symlink(target, join(directory, 'link'))
+    await workspaceFile(directory, { SEBLAND_HOME: directory + '/link/../state' }, false).save(sample)
+    expect(await workspaceFile(directory, { SEBLAND_HOME: join(directory, 'nested', 'state') }, false).load()).toEqual(sample)
+    expect(await workspaceFile(directory, { SEBLAND_HOME: join(directory, 'state') }, false).load()).toEqual(emptyPrefs())
+  })
+
   it('连续保存后立即等待退出，恢复最后一次选择，文件完整且没有残留', async () => {
     const store = workspaceFile(directory, env, false)
     const actions = Array.from({ length: 16 }, (_, index) =>
