@@ -46,6 +46,10 @@
 | [M7f 可写分派不再先问](m7f-write-without-asking.md) | 已完成 | Codex |
 | [M8a 切换会话保留草稿](m8a-drafts.md) | 已完成 | Codex |
 | [M8 跨项目工作台](m8-activity.md) | 已完成 | Codex |
+| [M9 项目与会话管理](m9-workspace.md) | 进行中 | Codex（主会话） |
+| [M9A 本机工作区偏好](m9a-prefs.md) | 进行中 | Codex（持久化） |
+| [M9B 会话内查找](m9b-find.md) | 进行中 | Codex（会话查找） |
+| [M9C 项目侧栏](m9c-sidebar.md) | 进行中 | Codex（侧栏） |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
