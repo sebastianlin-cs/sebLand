@@ -1,6 +1,6 @@
 # M9A · 本机工作区偏好
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（持久化）
 - **分支 / worktree**：`codex/m9a-prefs` · `/Users/xinjielin/.codex/worktrees/m9a-prefs/sebLand`
 - **依据**：用户 2026-12-18 授权主会话按 dev-team 迭代，参考 docs/client.md §10
@@ -22,8 +22,8 @@ desktop/electron/、desktop/src/lib/api.ts、desktop/src/lib/preferences.ts、�
 
 ### 验收
 
-- [ ] 覆盖非法数据、重启、顺序与存储隔离，记录 I/O 错误行为。
-- [ ] desktop 中 `npm run typecheck`、`npm test`、`npm run build`，仓库 `git diff --check`。
+- [x] 覆盖非法数据、重启、顺序与存储隔离，记录 I/O 错误行为。
+- [x] desktop 中 `npm run typecheck`、`npm test`、`npm run build`，仓库 `git diff --check`。
 
 ## 待确认
 
@@ -37,3 +37,5 @@ desktop/electron/、desktop/src/lib/api.ts、desktop/src/lib/preferences.ts、�
 - **验证 2**　在 desktop 执行 `npm ci --prefer-offline --no-audit --no-fund`（已有依赖弃用及安装脚本提示）、`npm run typecheck`、`npm test`（7 个文件，71/71）、`npm run build` 均通过。根目录 `git diff --check`、`git diff --cached --check` 和 `git diff --check d822a38` 均通过。
 - **异常处理与集成**　没有文件时读取默认值。损坏、禁用存储、权限异常会拒绝对应 Promise，报错不含底层路径。读取失败时建议本窗口仅在内存保留变化，避免覆盖故障文件。某次写入失败后仍可再次保存。每个列表和映射最多 2 万项，磁盘文件上限 2 MiB。只保存项目和会话 ID。
 - **待集成验证**　此卡未运行桌面 UI。由主会话在 M9 验证打包 app 正常退出、重启及视图恢复。自定义后端脚本如在内部改写 `SEBLAND_HOME`，应在启动应用时传入相同目录。未合并，未推送。
+
+2026-12-18 主会话验收通过，已集成到 `desktop-v0.3.0`，合入本地 main。合并后的复审修正、回归和实机证据见 [M9 交接](m9-workspace.md#交接)。

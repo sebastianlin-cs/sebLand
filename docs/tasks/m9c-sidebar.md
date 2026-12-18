@@ -1,6 +1,6 @@
 # M9C · 项目侧栏
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（侧栏）
 - **分支 / worktree**：`codex/m9c-sidebar` · `/Users/xinjielin/.codex/worktrees/m9c-sidebar/sebLand`
 - **依据**：用户 2026-12-18 授权主会话按 dev-team 迭代，参考 docs/client.md §10
@@ -22,8 +22,8 @@ desktop/src/ProjectList.tsx、对应独立 CSS、新侧栏模块与测试。 包
 
 ### 验收
 
-- [ ] 菜单键盘可达，状态、草稿与置顶不重复，长列表可展开，空项目能创建会话。记录集成约定。
-- [ ] desktop 中 `npm run typecheck`、`npm test`、`npm run build`，仓库 `git diff --check`。
+- [x] 菜单键盘可达，状态、草稿与置顶不重复，长列表可展开，空项目能创建会话。记录集成约定。
+- [x] desktop 中 `npm run typecheck`、`npm test`、`npm run build`，仓库 `git diff --check`。
 
 ## 待确认
 
@@ -38,3 +38,5 @@ desktop/src/ProjectList.tsx、对应独立 CSS、新侧栏模块与测试。 包
   1. 在 `desktop/` 运行 `npm test -- tests/projectList.test.ts`，5 项通过。覆盖置顶、项目顺序与失效 ID、跨时区排序、长列表例外、折叠后的待办和草稿、空项目入口及可聚焦菜单按钮的静态结构。静态渲染直接读取草稿存储，没有模拟键盘事件。
   2. 在 `desktop/` 运行 `npm ci --prefer-offline --no-audit --no-fund`（现有依赖弃用与脚本提示）。首次 `npm run typecheck` 报查询元素的类型缺少 focus 方法，补上按钮类型后复跑通过。`npm test` 7 个文件 59 项通过。`npm run build` 通过。在仓库执行 `git diff --check` 和按文件暂存后的 `git diff --cached --check`，均通过。
 - **待集成验证**：本卡未接入共享入口，构建只覆盖已有入口。请主会话在集成版实测菜单定位、键盘焦点、滚动和会话操作。未访问用户会话，未合并、未推送。
+
+2026-12-18 主会话验收通过，已集成到 `desktop-v0.3.0`，合入本地 main。合并后的复审修正、回归和实机证据见 [M9 交接](m9-workspace.md#交接)。

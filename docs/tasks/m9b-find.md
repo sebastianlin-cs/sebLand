@@ -1,6 +1,6 @@
 # M9B · 会话内查找
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（会话查找）
 - **分支 / worktree**：`codex/m9b-find` · `/Users/xinjielin/.codex/worktrees/m9b-find/sebLand`
 - **依据**：用户 2026-12-18 授权主会话按 dev-team 迭代，参考 docs/client.md §10
@@ -22,8 +22,8 @@ desktop/src/TranscriptFind.tsx、对应独立 CSS、新查找模块与测试。 
 
 ### 验收
 
-- [ ] 覆盖中文、特殊字符、多处匹配及流式更新。记录键盘、定位和清理的集成约定。
-- [ ] desktop 中 `npm run typecheck`、`npm test`、`npm run build`，仓库 `git diff --check`。
+- [x] 覆盖中文、特殊字符、多处匹配及流式更新。记录键盘、定位和清理的集成约定。
+- [x] desktop 中 `npm run typecheck`、`npm test`、`npm run build`，仓库 `git diff --check`。
 
 ## 待确认
 
@@ -37,3 +37,5 @@ desktop/src/TranscriptFind.tsx、对应独立 CSS、新查找模块与测试。 
 - **验证 1**　在 `desktop/` 运行 `npm test -- tests/transcriptFind.test.ts`，5/5 通过。覆盖入口初始状态、中文跨节点和段落边界、代码符号、大小写与 emoji 偏移、流式增删和循环定位。
 - **验证 2**　在 `desktop/` 运行 `npm ci --prefer-offline --no-audit --no-fund` 成功，沿用现有弃用和安装脚本提示。`npm run typecheck`、`npm test`（7 个文件，59/59）、`npm run build` 均通过。在根目录运行 `git diff --check`、`git diff --cached --check`、`git diff --check d822a38` 均通过。
 - **剩余与下一步**　按分工本分支未接入 App，构建只验证原入口。由主会话集成后实测键盘、定位、折叠工具和切换会话的清理，复验最终构建。未操作桌面 UI、未合并或推送。
+
+2026-12-18 主会话验收通过，已集成到 `desktop-v0.3.0`，合入本地 main。合并后的复审修正、回归和实机证据见 [M9 交接](m9-workspace.md#交接)。
