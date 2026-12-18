@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { threadDraft } from '../src/lib/drafts'
+import { draftRecipient, enterAction, threadDraft } from '../src/lib/drafts'
 import { messagePayload, selectMention } from '../src/lib/mentions'
 
 describe('会话草稿', () => {
@@ -73,4 +73,47 @@ describe('会话草稿', () => {
     expect(changed).toHaveBeenCalledOnce()
     expect(target.hasDraft()).toBe(true)
   })
+})
+
+describe('草稿的收件人', () => {
+  const agents = [{ name: 'claude' }, { name: 'codex' }]
+
+  it('显式收件人被删除时禁止退回上一个 agent，可重新选择或用 @ 指定', () => {
+    const handle = threadDraft('deleted')
+    const draft = { text: '继续检查', mentions: [] }
+    handle.edit({ draft, recipient: 'codex' }, 'claude')
+    const back = threadDraft('deleted')
+    const remaining = agents.slice(0, 1)
+    const { currentRecipient, missing } = draftRecipient(back.read(), remaining, 'claude')
+    expect(missing).toBe('codex')
+    expect(currentRecipient).toBe('')
+    expect(messagePayload(draft, currentRecipient).to).toEqual([])
+    const selected = selectMention(draft, { start: 0, end: 0 }, 'claude')
+    expect(messagePayload(selected, currentRecipient).to).toEqual(['claude'])
+    back.edit({ recipient: 'claude' })
+    expect(draftRecipient(back.read(), remaining, 'claude')).toEqual({ currentRecipient: 'claude', missing: '' })
+  })
+
+  it('草稿保留开始输入时的默认收件人，清空后跟随最近回复', () => {
+    const draft = threadDraft('default')
+    draft.edit({ draft: { text: '帮忙', mentions: [] } }, 'claude')
+    const back = threadDraft('default')
+    back.edit({ draft: { text: '帮忙看一下', mentions: [] } }, 'codex')
+    expect(draftRecipient(back.read(), agents, 'codex').currentRecipient).toBe('claude')
+    expect(draftRecipient(back.read(), agents.slice(1), 'codex')).toEqual({ currentRecipient: '', missing: 'claude' })
+    back.edit({ draft: { text: '', mentions: [] } }, 'codex')
+    expect(draftRecipient(back.read(), agents, 'codex').currentRecipient).toBe('codex')
+  })
+})
+
+it('按住回车切换会话后不自动发送或选中 @，单次回车仍按原规则处理', () => {
+  const key = { repeat: false, shiftKey: false, ctrlKey: false, metaKey: false }
+  expect(enterAction({ ...key, repeat: true }, false, false)).toBe('ignore')
+  expect(enterAction({ ...key, repeat: true }, false, true)).toBe('ignore')
+  expect(enterAction({ ...key, repeat: true, metaKey: true }, true, false)).toBe('ignore')
+  expect(enterAction(key, false, false)).toBe('send')
+  expect(enterAction(key, false, true)).toBe('complete')
+  expect(enterAction({ ...key, shiftKey: true }, false, false)).toBe('newline')
+  expect(enterAction(key, true, false)).toBe('newline')
+  expect(enterAction({ ...key, metaKey: true }, true, false)).toBe('send')
 })

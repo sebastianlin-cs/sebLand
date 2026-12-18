@@ -36,3 +36,8 @@
 - **验收 1**：在 `desktop/` 执行 `npm test -- tests/drafts.test.ts`，先写测试时因尚未创建 `drafts.ts` 无法加载，补实现后 4/4 通过。验证同文不同 @ 选择和手动收件人、发送中切换禁止重发且不影响其他会话、失败后保留草稿和错误并可重试、草稿提示仅随本会话变化。
 - **验收 2**：在 `desktop/` 执行 `npm ci --prefer-offline --no-audit --no-fund`、`npm run typecheck`、`npm test`（5 个文件共 45 项通过）、`npm run build` 均成功。安装有既有依赖弃用及安装脚本提示。仓库根目录执行 `git diff --check` 和 `git diff --cached --check` 均通过。
 - **未完成 / 下一步**：刷新页面或关闭窗口后不保留草稿。未使用真实服务或手工操作桌面界面。由 M8 集成后试跑侧栏与跨项目切换。
+
+### 复审后补验
+
+- 在 `3dc5cd3` 上追加修复。输入框忽略按住回车产生的重复按键，输入法组合阶段仍交由输入法处理。关闭中控时，草稿记住开始输入时显示的默认收件人，后续回复不改写目标。清空正文后重新按最近回复确定默认收件人，手动选择仍优先。收件人已删除时禁止默认发送，下拉提示重新选择，也可用 @ 指定有效 agent。
+- 在 `desktop/` 执行 `npm test -- tests/drafts.test.ts`。新增 3 项在辅助函数尚未实现时失败，完成后 7/7 通过，覆盖重复回车、正常回车与换行、已删除收件人及最近发言者变化。再次执行 `npm run typecheck`、`npm test`（5 个文件共 48 项通过）、`npm run build` 成功，仓库根目录 `git diff --check` 和 `git diff --cached --check` 通过。

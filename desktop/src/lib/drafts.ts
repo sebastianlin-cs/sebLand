@@ -5,8 +5,26 @@ import type { Draft } from './mentions'
 interface ComposerState {
   draft: Draft
   recipient: string
+  defaultRecipient?: string
   busy: boolean
   error: string
+}
+
+export function draftRecipient(state: ComposerState, agents: readonly { name: string }[], lastAgent?: string) {
+  const saved = state.recipient || state.defaultRecipient || ''
+  const target = saved || lastAgent || ''
+  const currentRecipient = agents.some(({ name }) => name === target) ? target : ''
+  return { currentRecipient, missing: currentRecipient ? '' : saved }
+}
+
+export function enterAction(key: Pick<KeyboardEvent, 'repeat' | 'shiftKey' | 'ctrlKey' | 'metaKey'>,
+  task: boolean, hasSuggestion: boolean) {
+  // Holding Enter to switch threads must not send the newly focused draft.
+  if (key.repeat) return 'ignore'
+  if (key.shiftKey) return 'newline'
+  if (key.metaKey || key.ctrlKey) return 'send'
+  if (hasSuggestion) return 'complete'
+  return task ? 'newline' : 'send'
 }
 
 // A send can outlive its Composer. Keep drafts and in-flight state in this window only.
@@ -33,9 +51,14 @@ export function threadDraft(thread: string) {
       const { draft, busy } = read()
       return !busy && !!draft.text.trim()
     },
-    edit(patch: Partial<Pick<ComposerState, 'draft' | 'recipient'>>) {
+    edit(patch: Partial<Pick<ComposerState, 'draft' | 'recipient'>>, defaultRecipient?: string) {
       const state = read()
-      if (!state.busy) save({ ...state, ...patch, error: '' })
+      if (state.busy) return
+      const next = { ...state, ...patch, error: '' }
+      // A later reply must not silently reroute a message already being written.
+      if (!next.draft.text.trim()) delete next.defaultRecipient
+      else if (defaultRecipient) next.defaultRecipient ??= defaultRecipient
+      save(next)
     },
     async send(post: () => Promise<unknown>) {
       const state = read()

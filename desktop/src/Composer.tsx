@@ -3,14 +3,15 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { api } from './lib/api'
 import type { Agent, OrchestratorConfig, SendResult } from './lib/contracts'
 import { backspaceMention, editDraft, isTaskMessage, messagePayload, routeMessage, selectMention, textareaEdit, updateMentionQuery } from './lib/mentions'
-import { useThreadDraft } from './lib/drafts'
+import { draftRecipient, enterAction, useThreadDraft } from './lib/drafts'
 import { ErrorLine } from './Dialogs'
 
 export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
   thread: string; agents: Agent[]; lastAgent?: string; models: ReadonlyMap<string, string>
   orchestrator: OrchestratorConfig | null
 }) {
-  const { draft, recipient, busy, error, edit: update, send } = useThreadDraft(thread)
+  const state = useThreadDraft(thread)
+  const { draft, busy, error, edit: update, send } = state
   const [highlight, setHighlight] = useState(0)
   const [query, setQuery] = useState<{ start: number; end: number } | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -19,7 +20,7 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
   const selection = useRef<{ start: number; end: number } | undefined>(undefined)
   const nextCaret = useRef<number | null>(null)
   const task = isTaskMessage(draft.text)
-  const currentRecipient = [recipient, lastAgent].find((name) => agents.some((agent) => agent.name === name)) ?? ''
+  const { currentRecipient, missing } = draftRecipient(state, agents, lastAgent)
   const marks = task ? [] : draft.mentions
   const route = routeMessage(draft.mentions.map(({ name }) => name), currentRecipient, orchestrator)
   const filter = query && !task ? draft.text.slice(query.start + 1, query.end).toLowerCase() : null
@@ -74,7 +75,7 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
     const edit = textareaEdit(draft.text, field.value, field.selectionEnd, selection.current)
     selection.current = undefined
     const next = editDraft(draft, edit)
-    update({ draft: next })
+    update({ draft: next }, route.kind === 'default' ? currentRecipient : undefined)
     setQuery(isTaskMessage(next.text) ? null : updateMentionQuery(query, edit, (event.nativeEvent as InputEvent).inputType ?? ''))
     setHighlight(0)
   }
@@ -95,6 +96,14 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (event.key === 'Enter') {
+      const action = enterAction(event, task, !!selected)
+      if (action === 'newline') return
+      event.preventDefault()
+      if (action === 'complete') complete(selected)
+      if (action === 'send') submit()
+      return
+    }
     const { selectionStart, selectionEnd } = event.currentTarget
     if (!task && event.key === 'Backspace' && selectionStart === selectionEnd && !event.altKey && !event.metaKey && !event.ctrlKey) {
       const next = backspaceMention(draft, selectionStart)
@@ -118,15 +127,11 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
         setHighlight((index + suggestions.length) % suggestions.length)
         return
       }
-      if (!event.shiftKey && !event.metaKey && !event.ctrlKey && (event.key === 'Tab' || event.key === 'Enter')) {
+      if (!event.shiftKey && !event.metaKey && !event.ctrlKey && event.key === 'Tab') {
         event.preventDefault()
         complete(selected)
         return
       }
-    }
-    if (event.key === 'Enter' && (!event.shiftKey && (!task || event.metaKey || event.ctrlKey))) {
-      event.preventDefault()
-      submit()
     }
   }
 
@@ -134,8 +139,10 @@ export function Composer({ thread, agents, lastAgent, models, orchestrator }: {
     <form className="composer" onSubmit={submit}>
       <div className="composer-meta">
         {task ? <span><code>/task 标题</code> 写在首行，其余各行填写目标</span>
-          : route.kind === 'default' ? <label>{route.label} <select value={currentRecipient} disabled={busy}
+          : route.kind === 'default' || (route.kind === 'unaddressed' && missing)
+            ? <label>收件人 <select value={currentRecipient} disabled={busy}
                 onChange={(event) => update({ recipient: event.target.value })}>
+                {missing && <option disabled value="">@{missing} 不可用，请重新选择</option>}
                 {agents.map(({ name, title }) => <option key={name} value={name}>@{name} · {title}</option>)}
               </select></label>
             : <><span>{route.label}</span>{route.problem && <p className="warning">{route.problem}</p>}</>}
