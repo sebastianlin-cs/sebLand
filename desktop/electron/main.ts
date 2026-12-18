@@ -4,13 +4,15 @@ import { join } from 'node:path'
 import { backendExitMessage, findBackendEnvironment, startBackend } from './backend.js'
 import { failurePage } from './failure-page.js'
 import { windowOptions } from './window-options.js'
+import { workspaceFile } from './workspace-file.js'
 
 let window: BrowserWindow | undefined
 let backend: ReturnType<typeof startBackend> | undefined
+let preferences: ReturnType<typeof workspaceFile> | undefined
 let origin: string | undefined
 let token: string | null = null
 let failure: { reason: string; stderr: string } | undefined
-let quitting = false
+let quitting: 'draining' | 'done' | undefined
 let starting = false
 let badgeCount = 0
 const notifications = new Set<Notification>()
@@ -121,6 +123,10 @@ async function connect() {
   let connection: typeof backend
   try {
     await window.loadURL(failurePage)
+    const env = await findBackendEnvironment()
+    await preferences?.drain()
+    if (quitting) return
+    preferences = workspaceFile(app.getPath('userData'), env, !!devUrl)
     if (devUrl) {
       const url = new URL(devUrl)
       if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.port) {
@@ -130,8 +136,6 @@ async function connect() {
       await window?.loadURL(origin + '/')
       return
     }
-    const env = await findBackendEnvironment()
-    if (quitting) return
     const ui = app.isPackaged ? join(process.resourcesPath, 'ui') : join(app.getAppPath(), 'dist')
     connection = startBackend(process.env.SEBLAND_DESKTOP_BACKEND || 'sebland', ui, env)
     backend = connection
@@ -161,6 +165,14 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('backend:token', (event) => { event.returnValue = canUseRenderer(event) ? token : null })
   ipcMain.handle('backend:failure', (event) => canUseRenderer(event, true) ? failure : undefined)
   ipcMain.handle('backend:retry', (event) => canUseRenderer(event, true) ? connect() : undefined)
+  ipcMain.handle('workspace:load', (event) => {
+    if (!canUseRenderer(event) || !preferences || quitting) throw new Error('无法读取工作区偏好。')
+    return preferences.load()
+  })
+  ipcMain.handle('workspace:save', (event, value: unknown) => {
+    if (!canUseRenderer(event) || !preferences || quitting) throw new Error('无法保存工作区偏好。')
+    return preferences.save(value)
+  })
   ipcMain.handle('desktop:choose-folder', async (event) => {
     if (!canUseRenderer(event) || !window) return null
     const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openDirectory'] })
@@ -178,11 +190,14 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', bringForward)
   app.on('window-all-closed', () => app.quit())
   app.on('before-quit', (event) => {
-    if (quitting) return
-    quitting = true
-    if (!backend) return
+    if (quitting === 'done') return
     event.preventDefault()
-    void backend.stop().finally(() => app.quit())
+    if (quitting) return
+    quitting = 'draining'
+    void Promise.all([backend?.stop(), preferences?.drain()]).finally(() => {
+      quitting = 'done'
+      app.quit()
+    })
   })
   void app.whenReady().then(() => {
     createWindow()

@@ -1,9 +1,12 @@
 import type { OrchestratorConfig, ResolveRequestBody, ResolveRequestResult, Thread } from './contracts'
+import type { WorkspacePrefs } from './preferences'
 
 declare global {
   interface Window {
     sebland?: {
       token: string | null
+      loadWorkspacePrefs(): Promise<WorkspacePrefs>
+      saveWorkspacePrefs(value: WorkspacePrefs): Promise<void>
       chooseFolder(): Promise<string | null>
       openExternal(url: string): Promise<void>
       notify(title: string, body: string): void

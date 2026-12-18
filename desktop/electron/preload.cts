@@ -22,6 +22,8 @@ if (location.protocol === 'data:') {
 } else {
   contextBridge.exposeInMainWorld('sebland', {
     token: ipcRenderer.sendSync('backend:token') as string | null,
+    loadWorkspacePrefs: () => ipcRenderer.invoke('workspace:load'),
+    saveWorkspacePrefs: (value: unknown) => ipcRenderer.invoke('workspace:save', value),
     chooseFolder: () => ipcRenderer.invoke('desktop:choose-folder'),
     openExternal: (url: string) => ipcRenderer.invoke('desktop:open-external', url),
     notify: (title: string, body: string) => ipcRenderer.send('desktop:notify', title, body),
