@@ -167,4 +167,4 @@ sebland clean ID
 
 ## 桌面客户端
 
-安装、开发与打包命令见 [桌面客户端 README](desktop/README.md)。
+桌面版 0.3.0 支持跨项目置顶、会话归档和恢复、会话内查找以及重启后继续。用 `⌘ K` 找会话，`⌘ J` 处理待办，`⌘ F` 查当前对话。安装、开发与打包命令见 [桌面客户端 README](desktop/README.md)。

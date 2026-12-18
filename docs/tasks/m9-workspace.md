@@ -14,7 +14,7 @@
 
 ### 负责文件
 
-desktop 的 App.tsx、useActivity.ts、ActivityCenter.tsx、styles.css、工作区管理组件、逻辑及测试、版本号、README。集成后可修正子任务并更新各卡状态、索引和项目说明。 包含本卡。
+desktop 的 App.tsx、useActivity.ts、Dialogs.tsx、styles.css、工作区管理组件、逻辑及测试、版本号、README。集成后可修正子任务并更新各卡状态、索引和项目说明，包含本卡及任务卡模板中已失效的验收说明。
 
 ### 不要动
 
