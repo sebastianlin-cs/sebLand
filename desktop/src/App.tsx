@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, authorized, displayError, getOrchestrator } from './lib/api'
-import { threadLabels } from './lib/contracts'
 import type { Agent, NotificationFrame, OrchestratorConfig, Project, Thread, ThreadStateFrame } from './lib/contracts'
 import { followStream } from './lib/sse'
 import { orchestratorHint } from './lib/mentions'
@@ -16,14 +15,21 @@ import { useThreadFeed } from './useThreadFeed'
 import { useActivity } from './useActivity'
 import { ActivityButton, ActivityCenter } from './ActivityCenter'
 import { destination } from './lib/activity'
-import { useHasDraft } from './lib/drafts'
+import { ProjectList } from './ProjectList'
+import { TranscriptFind } from './TranscriptFind'
+import { SessionLibrary } from './SessionLibrary'
+import { HideItem, RenameThread } from './WorkspaceDialogs'
+import { useWorkspace } from './useWorkspace'
+import { defaultTitle } from './lib/workspace'
+import type { Direction, LibrarySection, View } from './lib/workspace'
 
-function DraftMark({ thread }: { thread: string }) {
-  return useHasDraft(thread) ? <small className="draft-mark">草稿</small> : null
-}
+type Overlay = { kind: 'add' } | { kind: 'agents' | 'activity' }
+  | { kind: 'library'; section: LibrarySection }
+  | { kind: 'new' | 'project'; project: Project }
+  | { kind: 'rename'; thread: Thread }
+  | { kind: 'hide'; item: Project | Thread }
 
-type View = { project: string; thread: string | null; request?: string }
-type Overlay = 'add' | 'new' | 'project' | 'agents' | 'activity' | null
+const scrollPositions = new Map<string, number>()
 
 function nearEnd(viewport: HTMLDivElement) {
   return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 72
@@ -47,8 +53,22 @@ function Workbench({
 
   useLayoutEffect(() => {
     const element = scroll.current
-    if (element && atEnd.current) element.scrollTop = element.scrollHeight
-  }, [feed.events])
+    if (!element || feed.loading) return
+    if (scrollPositions.has(thread.id)) {
+      element.scrollTop = scrollPositions.get(thread.id)!
+      scrollPositions.delete(thread.id)
+      atEnd.current = nearEnd(element)
+    } else if (atEnd.current && !element.closest('.conversation')?.querySelector('.transcript-find')) {
+      element.scrollTop = element.scrollHeight
+    }
+  }, [feed.events, feed.loading, thread.id])
+
+  useLayoutEffect(() => {
+    const element = scroll.current
+    return () => {
+      if (element && !nearEnd(element)) scrollPositions.set(thread.id, element.scrollTop)
+    }
+  }, [thread.id])
 
   useEffect(() => {
     if (feed.loading || !view.request || jumped.current === view) return
@@ -66,11 +86,12 @@ function Workbench({
         <header className="workbench-header">
           <button className="quiet sidebar-toggle" onClick={toggleSidebar}>项目</button>
           <div className="thread-heading">
-            <h1>{thread.title}</h1>
+            <h1 title={thread.title}>{thread.title}</h1>
             <span>{project.name} <span aria-hidden="true">/</span> {thread.mode === 'worktree' ? '独立 worktree' : '项目目录'}</span>
           </div>
           <div className="workbench-actions">
             {(feed.disconnected || globallyDisconnected) && <span className="lost" role="status">已断开</span>}
+            <TranscriptFind viewport={scroll} revision={feed.events} />
             <button className="quiet" onClick={() => setSettings(true)}>会话设置</button>
             {!inspector && <button className="quiet" onClick={() => setInspector(true)}>会话详情</button>}
           </div>
@@ -134,9 +155,7 @@ export function App() {
   const [projects, setProjects] = useState<Project[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [orchestrator, setOrchestrator] = useState<OrchestratorConfig | null>(null)
-  const [open, setOpen] = useState<string[]>([])
-  const [view, setView] = useState<View | null>(null)
-  const [overlay, setOverlay] = useState<Overlay>(null)
+  const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [sidebar, setSidebar] = useState(false)
   const [loading, setLoading] = useState(true)
   const [pending, setPending] = useState(false)
@@ -145,20 +164,40 @@ export function App() {
   const [formError, setFormError] = useState('')
   const [streamError, setStreamError] = useState('')
   const [reload, setReload] = useState(0)
-  const project = projects.find((item) => item.id === view?.project)
-  const activity = useActivity(projects, overlay === 'activity', loading)
+  const activity = useActivity(projects, overlay?.kind === 'activity' || overlay?.kind === 'library', loading)
   const { threads, replaceThread } = activity
+  const workspace = useWorkspace(projects, threads, loading)
+  const { view, index, prefs, history, ready } = workspace
+  const project = projects.find((item) => item.id === view?.project)
   const thread = threads.find((item) => item.id === view?.thread)
+  const overview = { ...activity, rows: activity.rows.filter(index.showActivity) }
   const reconnected = useEffectEvent(() => { void activity.refresh() })
   const changed = useEffectEvent((id: string, status?: ThreadStateFrame['status']) => activity.changed(id, status))
 
-  useEffect(() => {
-    function jump(event: KeyboardEvent) {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j' || event.shiftKey ||
-          event.altKey || event.isComposing || event.repeat || document.querySelector('dialog[open]')) return
-      event.preventDefault()
-      setOverlay('activity')
+  const shortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (!ready || overlay || pending || !(event.metaKey || event.ctrlKey) || event.isComposing ||
+        event.defaultPrevented || document.querySelector('dialog[open], :popover-open, .transcript-find')) return
+    const key = event.code
+    let action: (() => void) | undefined
+    if (!event.altKey && !event.shiftKey) {
+      if (key === 'KeyJ') action = () => setOverlay({ kind: 'activity' })
+      if (key === 'KeyK') action = () => library('recent')
+      if (key === 'KeyN' && project) action = () => newThread(project)
+      if (key === 'BracketLeft') action = () => travel('back')
+      if (key === 'BracketRight') action = () => travel('forward')
+    } else if (thread && event.altKey && !event.shiftKey) {
+      if (key === 'KeyP') action = () => workspace.pin(thread)
+      if (key === 'KeyR') action = () => setOverlay({ kind: 'rename', thread })
+    } else if (thread && event.shiftKey && !event.altKey && key === 'KeyA') {
+      action = () => setOverlay({ kind: 'hide', item: thread })
     }
+    if (action) {
+      event.preventDefault()
+      if (!event.repeat) action()
+    }
+  })
+  useEffect(() => {
+    function jump(event: KeyboardEvent) { shortcut(event) }
     window.addEventListener('keydown', jump)
     return () => window.removeEventListener('keydown', jump)
   }, [])
@@ -178,15 +217,11 @@ export function App() {
             throw failure
           }),
         ])
-        const firstThreads = await Promise.all(projects.map(activity.loadThreads))
+        await Promise.all(projects.map(activity.loadThreads))
         if (signal.aborted) return
         setProjects(projects)
         setAgents(agents)
         setOrchestrator(config)
-        if (projects[0]) {
-          setOpen([projects[0].id])
-          setView((value) => value ?? { project: projects[0].id, thread: firstThreads[0] ?? null })
-        }
       } catch (failure) {
         if (!signal.aborted) setError(displayError(failure))
       } finally {
@@ -224,22 +259,36 @@ export function App() {
   }, [reload])
 
   function pick(next: Project, thread: string | null, request?: string) {
-    setView({ project: next.id, thread, request })
-    setOpen((ids) => ids.includes(next.id) ? ids : [...ids, next.id])
+    workspace.open(thread ? { project: next.id, thread, request } : index.resume(next.id))
     setSidebar(false)
   }
 
+  function travel(direction: Direction) {
+    const target = history[direction][0]
+    if (target) {
+      workspace.open(target, direction)
+      setSidebar(false)
+    }
+  }
+
+  function library(section: LibrarySection) { setOverlay({ kind: 'library', section }) }
+  function dismiss() { setOverlay(null) }
+
   async function addProject(path: string) {
-    const next = await api<Project>('/projects', 'POST', { path })
-    setProjects((items) => [...items, next])
-    pick(next, null)
-    setOverlay(null)
+    const existing = projects.find((p) => p.path === path.replace(/\/+$/, '') || p.path === path)
+    if (existing) pick(existing, null)
+    else {
+      const next = await api<Project>('/projects', 'POST', { path })
+      setProjects((items) => [...items, next])
+      pick(next, null)
+    }
+    dismiss()
   }
 
   async function chooseProject() {
     setFormError('')
     if (!window.sebland) {
-      setOverlay('add')
+      setOverlay({ kind: 'add' })
       return
     }
     setPending(true)
@@ -260,11 +309,12 @@ export function App() {
     setPending(true)
     setFormError('')
     try {
-      if (overlay === 'add') await addProject(String(values.get('path') ?? '').trim())
-      if (overlay === 'new' && project) {
+      if (overlay?.kind === 'add') await addProject(String(values.get('path') ?? '').trim())
+      if (overlay?.kind === 'new') {
+        const project = overlay.project
         const title = String(values.get('title') ?? '').trim()
         const mode = values.has('isolated') ? 'worktree' : 'project'
-        const next = await api<Thread>(`/projects/${project.id}/threads`, 'POST', { ...(title && { title }), mode })
+        const next = await api<Thread>(`/projects/${project.id}/threads`, 'POST', { title: title || defaultTitle(threads, project.id), mode })
         replaceThread(next)
         pick(project, next.id)
         setOverlay(null)
@@ -282,9 +332,8 @@ export function App() {
   }
 
   const newThread = (next: Project) => {
-    if (view?.project !== next.id) pick(next, null)
     setFormError('')
-    setOverlay('new')
+    setOverlay({ kind: 'new', project: next })
   }
   const toggleSidebar = () => setSidebar((open) => !open)
 
@@ -293,46 +342,41 @@ export function App() {
       {sidebar && <button className="sidebar-scrim" onClick={toggleSidebar} aria-label="收起项目列表" />}
       <aside className="sidebar" aria-label="项目与会话">
         <header className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><strong>sebLand</strong>
-          <button className="quiet sidebar-toggle" onClick={toggleSidebar}>收起</button></header>
-        <ActivityButton overview={activity} open={() => setOverlay('activity')} />
-        <div className="project-heading"><h2>项目</h2><button className="quiet" onClick={() => void chooseProject()} disabled={pending}>添加项目</button></div>
-        <nav className="project-list" aria-label="项目列表">
-          {loading && <p className="muted" role="status">正在读取项目…</p>}
-          {!loading && !projects.length && !error && <p className="muted">添加一个文件夹即可开始。</p>}
-          {projects.map((item) => {
-            const expanded = open.includes(item.id)
-            const items = threads.filter((thread) => thread.project === item.id)
-              .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
-            return <section className="project" key={item.id}>
-              <div className="project-row">
-                <button className="project-name" aria-expanded={expanded} title={item.path} onClick={() => {
-                  setOpen((ids) => expanded ? ids.filter((id) => id !== item.id) : [...ids, item.id])
-                  if (!expanded && view?.project !== item.id) setView({ project: item.id, thread: items[0]?.id ?? null })
-                }}><i className="chevron" aria-hidden="true" />{item.name}</button>
-                <button className="quiet project-settings" aria-label={`${item.name}设置`} title="项目设置" onClick={() => {
-                  if (view?.project !== item.id) pick(item, items[0]?.id ?? null)
-                  setOverlay('project')
-                }}>设置</button>
-              </div>
-              {expanded && <div className="project-threads">
-                {items.map((itemThread) => {
-                  const status = itemThread.status
-                  const active = view?.thread === itemThread.id
-                  return <button key={itemThread.id} className={`thread-link ${active ? 'selected' : ''}`}
-                    aria-current={active ? 'page' : undefined} onClick={() => pick(item, itemThread.id)}>
-                    <i className={`dot dot-${status}`} role="img" aria-label={threadLabels[status]} title={threadLabels[status]} />
-                    <span title={itemThread.title}>{itemThread.title}</span><DraftMark thread={itemThread.id} />
-                  </button>
-                })}
-                <button className="quiet new-thread" onClick={() => newThread(item)}>新建会话</button>
-              </div>}
-            </section>
-          })}
-        </nav>
+          <div className="history-buttons">
+            {(['back', 'forward'] as const).map((direction) => {
+              const back = direction === 'back'
+              const label = back ? '后退 (⌘ [)' : '前进 (⌘ ])'
+              return <button key={direction} className="quiet" title={label} aria-label={label}
+                disabled={!history[direction].length} onClick={() => travel(direction)}>
+                <svg viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.7" fill="none" aria-hidden="true">
+                  <path d={back ? 'M12 4 6 10l6 6' : 'M8 4l6 6-6 6'} />
+                </svg>
+              </button>
+            })}
+          </div>
+          <button className="quiet sidebar-toggle" onClick={toggleSidebar}>收起</button>
+        </header>
+        <div className="workspace-links">
+          <ActivityButton overview={overview} open={() => setOverlay({ kind: 'activity' })} />
+          <button className="activity-button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"
+            disabled={!ready} onClick={() => library('recent')}>
+            <svg viewBox="0 0 20 20" stroke="currentColor" strokeWidth="1.6" fill="none" aria-hidden="true">
+              <rect x="2.5" y="3" width="15" height="11" rx="2" /><path d="M5.5 17h9M6 7h8M6 10h4" />
+            </svg>
+            会话库<kbd>⌘ K</kbd>
+          </button>
+        </div>
+        <div className="project-heading"><h2>项目</h2><button className="quiet" onClick={() => void chooseProject()} disabled={pending || !ready}>添加项目</button></div>
+        <ProjectList projects={ready ? index.visible : []} threads={index.recent} pinned={prefs.pinned}
+          collapsed={prefs.collapsed} view={view} loading={!ready} pick={pick} toggle={workspace.toggle}
+          move={workspace.move} create={newThread} settings={(project) => setOverlay({ kind: 'project', project })}
+          pin={workspace.pin} rename={(thread) => setOverlay({ kind: 'rename', thread })}
+          close={(item) => setOverlay({ kind: 'hide', item })} archive={(item) => setOverlay({ kind: 'hide', item })} />
         <div className="sidebar-errors"><ErrorLine>{error}</ErrorLine><ErrorLine>{streamError}</ErrorLine>
+          <ErrorLine>{workspace.warning}</ErrorLine>
           {!loading && !projects.length && error && <button onClick={() => setReload((value) => value + 1)}>重试</button>}</div>
         <footer className="sidebar-footer">
-          <button className="quiet" onClick={() => setOverlay('agents')}>Agent 管理</button>
+          <button className="quiet" onClick={() => setOverlay({ kind: 'agents' })}>Agent 管理</button>
           <span className={disconnected ? 'lost' : 'connection'}>
             <i className={`dot dot-${disconnected ? 'waiting' : 'running'}`} aria-hidden="true" />
             {disconnected ? '已断开' : '本地服务'}
@@ -345,29 +389,37 @@ export function App() {
         : <main className="no-thread">
             <button className="quiet sidebar-toggle" onClick={toggleSidebar}>项目</button>
             <div><h1>{project?.name ?? '项目与会话'}</h1>
-              {loading ? <p className="muted">正在连接本地服务…</p>
-                : project ? <><p className="path">{project.path}</p><button className="primary" onClick={() => newThread(project)}>新建会话</button></>
-                  : <button className="primary" onClick={() => void chooseProject()} disabled={pending}>添加项目</button>}</div>
+              {!ready ? <p className="muted">正在连接本地服务…</p>
+                : project ? <><p className="path">{project.path}</p><button className="primary" onClick={() => newThread(project)}>新建会话</button>
+                    {index.archived.some((t) => t.project === project.id) &&
+                      <button className="quiet" onClick={() => library('archived')}>查看已归档会话</button>}</>
+                  : <><button className="primary" onClick={() => void chooseProject()} disabled={pending}>添加项目</button>
+                      {!!index.closed.length && <button onClick={() => library('closed')}>重新打开项目 ({index.closed.length})</button>}</>}</div>
           </main>}
-      {(overlay === 'add' || overlay === 'new') &&
-        <Dialog title={overlay === 'add' ? '添加项目' : '新建会话'} close={() => setOverlay(null)}>
+      {(overlay?.kind === 'add' || overlay?.kind === 'new') &&
+        <Dialog title={overlay.kind === 'add' ? '添加项目' : '新建会话'} close={() => { if (!pending) dismiss() }}>
           <form className="form" onSubmit={(event) => void submit(event)}>
-            {overlay === 'add' ? <label>文件夹路径<input autoFocus name="path" required placeholder="/Users/…/项目" /></label>
-              : <><label>标题<input autoFocus name="title" placeholder="新会话" /></label>
+            {overlay?.kind === 'add' ? <label>文件夹路径<input autoFocus name="path" required placeholder="/Users/…/项目" /></label>
+              : <><p className="path" title={overlay.project.path}>{overlay.project.name} · {overlay.project.path}</p>
+                <label>标题<input autoFocus name="title" placeholder={defaultTitle(threads, overlay.project.id)} /></label>
                 <label className="check"><input type="checkbox" name="isolated" aria-describedby="worktree-hint" />使用独立 worktree</label>
                 <small id="worktree-hint" className="muted">默认在项目目录工作。勾选后，首次运行从当前 HEAD 创建新分支，不带入未提交的改动。此会话无法切回项目目录。</small>
               </>}
             <ErrorLine>{formError}</ErrorLine>
             <footer className="dialog-actions">
-              <button type="button" onClick={() => setOverlay(null)}>取消</button>
-              <button className="primary" disabled={pending}>{overlay === 'add' ? '添加' : '创建会话'}</button>
+              <button type="button" disabled={pending} onClick={dismiss}>取消</button>
+              <button className="primary" disabled={pending}>{overlay?.kind === 'add' ? '添加' : '创建会话'}</button>
             </footer>
           </form>
         </Dialog>}
-      {overlay === 'project' && project && <ProjectSettings project={project} close={() => setOverlay(null)}
+      {overlay?.kind === 'library' && <SessionLibrary index={index} initial={overlay.section} pick={pick}
+        close={dismiss} busy={activity.busy} errors={activity.errors} />}
+      {overlay?.kind === 'hide' && <HideItem item={overlay.item} threads={threads} hide={workspace.hide} close={dismiss} />}
+      {overlay?.kind === 'rename' && <RenameThread thread={overlay.thread} saved={replaceThread} close={dismiss} />}
+      {overlay?.kind === 'project' && <ProjectSettings project={overlay.project} close={dismiss}
         saved={(next) => setProjects((items) => items.map((item) => item.id === next.id ? next : item))} />}
-      {overlay === 'activity' && <ActivityCenter overview={activity} disconnected={disconnected} pick={pick} close={() => setOverlay(null)} />}
-      {overlay === 'agents' && <AgentManager agents={agents} showConfirmWrite={!!orchestrator?.enabled} update={updateAgents} close={() => setOverlay(null)} />}
+      {overlay?.kind === 'activity' && <ActivityCenter overview={overview} disconnected={disconnected} pick={pick} close={() => setOverlay(null)} />}
+      {overlay?.kind === 'agents' && <AgentManager agents={agents} showConfirmWrite={!!orchestrator?.enabled} update={updateAgents} close={() => setOverlay(null)} />}
     </div>
   )
 }
