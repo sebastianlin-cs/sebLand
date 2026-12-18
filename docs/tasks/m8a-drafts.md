@@ -1,6 +1,6 @@
 # M8a · 切换会话保留草稿
 
-- **状态**：待验收
+- **状态**：已完成
 - **负责 agent**：Codex（草稿）
 - **分支 / worktree**：`codex/m8a-drafts` · `/Users/xinjielin/.codex/worktrees/m8a-drafts/sebLand`
 - **依据**：用户 2026-12-18 自由迭代授权，`docs/client.md` §6.1、9.3、10
@@ -22,8 +22,8 @@
 
 ### 验收
 
-- [ ] 切换时草稿分开保留，普通 @ 文本与选中的 @ 仍有区别。发送中切换不会重复发送，返回后成功清空、失败保留。
-- [ ] 在 desktop 运行 `npm run typecheck`、`npm test` 和 `npm run build`，检查 `git diff --check`。
+- [x] 切换时草稿分开保留，普通 @ 文本与选中的 @ 仍有区别。发送中切换不会重复发送，返回后成功清空、失败保留。
+- [x] 在 desktop 运行 `npm run typecheck`、`npm test` 和 `npm run build`，检查 `git diff --check`。
 
 ## 待确认
 
@@ -41,3 +41,5 @@
 
 - 在 `3dc5cd3` 上追加修复。输入框忽略按住回车产生的重复按键，输入法组合阶段仍交由输入法处理。关闭中控时，草稿记住开始输入时显示的默认收件人，后续回复不改写目标。清空正文后重新按最近回复确定默认收件人，手动选择仍优先。收件人已删除时禁止默认发送，下拉提示重新选择，也可用 @ 指定有效 agent。
 - 在 `desktop/` 执行 `npm test -- tests/drafts.test.ts`。新增 3 项在辅助函数尚未实现时失败，完成后 7/7 通过，覆盖重复回车、正常回车与换行、已删除收件人及最近发言者变化。再次执行 `npm run typecheck`、`npm test`（5 个文件共 48 项通过）、`npm run build` 成功，仓库根目录 `git diff --check` 和 `git diff --cached --check` 通过。
+
+2026-12-18 用户授权主会话验收合并。核对交接及范围，`git diff --check main..codex/m8-activity` 和祖先检查通过，已随 `df433ae` 快进合入本地 main，未推送。

@@ -2,7 +2,7 @@
 
 工程代码的主目录为 `/Users/xinjielin/Developer/sebLand/`。项目的需求、功能清单和迭代计划记录在 Obsidian 的 `Project/sebLand/` 文件夹（`/Users/xinjielin/Documents/Seb's/Project/sebLand/`）。Obsidian 笔记继续独立保存，本仓库不会自动迁移或同步它们。
 
-技术栈已定为 Python ≥ 3.12 + uv（运行时只用标准库，测试用 pytest）。代码尚未开始实现，目前没有安装或运行命令。
+后端用 Python ≥ 3.12 和 uv，运行时只用标准库。[桌面客户端](desktop/README.md)使用 Node 24、Electron 和 React。
 
 | 文档 | 用途 |
 | --- | --- |
@@ -15,9 +15,9 @@
 
 | 工具 | 仓库中的入口 | 角色 |
 | --- | --- | --- |
-| Claude Code | `CLAUDE.md` 导入 `AGENTS.md` 和 `docs/agents/claude.role.md` | 系统设计与技术方案 |
+| Claude Code | `CLAUDE.md` 导入 `AGENTS.md` 和 `docs/agents/claude.role.md` | 已停用 |
 | Gemini CLI | `GEMINI.md` 导入 `AGENTS.md` 和 `docs/agents/gemini.role.md` | 预留 |
-| Codex 及支持 AGENTS.md 的工具 | `AGENTS.md` | 通用，按任务卡工作 |
+| Codex | `AGENTS.md` | 主会话负责规划、架构、验收和本地合并，子代理按卡执行 |
 | GitHub Copilot | `.github/copilot-instructions.md` 要求读取 `AGENTS.md` | 通用 |
 | 其他工具 | 按 `docs/agents/README.md` 接入 | — |
 
@@ -36,32 +36,9 @@ git status --short --branch
 
 2026-12-09 已通过桌面项目接口验证：现有 sebLand 项目的主目录为 `/Users/xinjielin/Developer/sebLand`，且已识别为 Git 仓库。历史聊天可能仍保留原工作目录；在新开发聊天中检查 `pwd` 和仓库根目录。
 
-## 首次提交
-
-Git 已初始化为 `main`。如本机没有 Git 提交身份，先将下面示例替换为本人希望记录在提交中的姓名和邮箱，再执行；不要直接使用占位值。
-
-```sh
-git config --local user.name "你的姓名"
-git config --local user.email "你的邮箱"
-git add AGENTS.md CLAUDE.md GEMINI.md README.md .gitignore .github/copilot-instructions.md
-git diff --cached --check
-git diff --cached
-git commit -m "chore: initialize shared agent conventions"
-```
-
-尚未添加远程仓库。需要时再指定 GitHub 或其他 Git 托管地址。
-
 ## 并行开发
 
-轮流工作可共用主目录；同时工作必须各用独立分支和 worktree。worktree 需要先完成首次提交，它共享同一仓库历史，但有独立的文件与暂存区。
-
-例如，在首次提交后，为 Claude 的独立任务创建工作目录：
-
-```sh
-git worktree add -b claude/first-task ../sebLand-worktrees/claude-first-task main
-```
-
-随后让 Claude 在新 worktree 目录中启动，其他 agent 使用各自目录和分支。通过 `git worktree list` 检查分配，避免两个 agent 同时修改同一工作目录。Codex 创建 worktree 时遵循桌面客户端的目录与关联要求。
+Codex 主会话可按 dev-team 分工。每个并行开发任务使用独立分支和 worktree，通过 `git worktree list` 检查分配。主会话核对交接并验证集成版本，验收后合入本地 main。推送需另行授权。
 
 派活和交接都通过任务卡进行：对 agent 说「读 `docs/tasks/<文件名>`，按卡开始」，agent 完成后在同一张卡上填写交接记录。流程见 [docs/tasks/README.md](docs/tasks/README.md)。
 
@@ -73,7 +50,7 @@ git worktree add -b claude/first-task ../sebLand-worktrees/claude-first-task mai
 
 ## 安装与开发
 
-M0 已实现 `new`、`ls`、`show`、状态层和测试框架。前文「代码尚未开始实现」是初始化时的记录，当前安装与开发方式以本节为准。需要 Python ≥ 3.12、uv 和 Git；运行时只使用 Python 标准库，开发依赖为 pytest。
+需要 Python ≥ 3.12、uv 和 Git；运行时只使用 Python 标准库，开发依赖为 pytest。
 
 在当前 checkout 的仓库根目录执行：
 
