@@ -3,7 +3,7 @@ import { api, ApiError, authorized, displayError } from './lib/api'
 import type { Event, EventsPage, TaskDetail } from './lib/contracts'
 import { followStream } from './lib/sse'
 
-export function useThreadFeed(id: string, refreshThread: () => Promise<void>) {
+export function useThreadFeed(id: string, refreshThread: () => Promise<void>, tasksChanged: () => void) {
   const [events, setEvents] = useState<Event[]>([])
   const [tasks, setTasks] = useState<Record<string, TaskDetail>>({})
   const [taskErrors, setTaskErrors] = useState<Record<string, string>>({})
@@ -13,6 +13,8 @@ export function useThreadFeed(id: string, refreshThread: () => Promise<void>) {
   const [attempt, setAttempt] = useState(0)
   const refresh = useRef(refreshThread)
   refresh.current = refreshThread
+  const notify = useRef(tasksChanged)
+  notify.current = tasksChanged
   const scope = useRef<AbortController | null>(null)
 
   function acceptTask(task: TaskDetail) {
@@ -81,14 +83,19 @@ export function useThreadFeed(id: string, refreshThread: () => Promise<void>) {
         frame(frame) {
           if (frame.event === 'task.update' && !frame.id) {
             acceptTask(JSON.parse(frame.data) as TaskDetail)
+            notify.current()
             return
           }
           if (!frame.id) return
           const event = JSON.parse(frame.data) as Event
           register(event)
           setEvents((current) => [...current, event])
-          if (event.type === 'task.created') void loadTask(event.data.task)
+          if (event.type === 'task.created') {
+            notify.current()
+            void loadTask(event.data.task)
+          }
           if (event.type === 'thread.update' || event.type === 'orchestrator.usage' || event.type === 'orchestrator.status'
+            || event.type === 'orchestrator.request' || event.type === 'orchestrator.resolve'
             || (event.type === 'run.status' && event.data.status === 'running')) {
             void refresh.current().catch((error: unknown) => { if (!signal.aborted) setError(displayError(error)) })
           }

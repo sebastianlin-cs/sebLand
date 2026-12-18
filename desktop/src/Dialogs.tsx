@@ -1,18 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api, displayError } from './lib/api'
 import type { Agent, AgentConfig, Project, Thread } from './lib/contracts'
 import { AGENT_NAME } from './lib/mentions'
 
-export function Dialog({ title, close, children }: { title: string; close(): void; children: ReactNode }) {
+export function Dialog({ title, close, children, className }: { title: string; close(): void; children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current!
     dialog.showModal()
     return () => dialog.close()
   }, [])
   return (
-    <dialog ref={ref} aria-label={title} onCancel={(event) => { event.preventDefault(); close() }}>
+    <dialog ref={ref} className={className} aria-label={title} onCancel={(event) => {
+      event.preventDefault()
+      event.stopPropagation()
+      close()
+    }}>
       <header className="dialog-heading"><h2>{title}</h2><button className="quiet" onClick={close} aria-label="关闭">关闭</button></header>
       {children}
     </dialog>

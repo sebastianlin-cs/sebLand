@@ -34,7 +34,9 @@ export function DelegationCard({ entry }: { entry: DelegationEntry }) {
   </section>
 }
 
-export function RequestCard({ entry, thread }: { entry: RequestEntry; thread: string }) {
+export function RequestCard({ entry, thread, target }: {
+  entry: RequestEntry; thread: string; target?: { label: string; path: string | null }
+}) {
   const { request, resolution } = entry
   const [mode, setMode] = useState<'edit' | 'cancel' | null>(null)
   const [draft, setDraft] = useState('')
@@ -67,11 +69,13 @@ export function RequestCard({ entry, thread }: { entry: RequestEntry; thread: st
     if (mode === 'cancel') void submit({ action: 'cancel', ...(draft.trim() && { reason: draft }) })
   }
 
-  return <section className="orchestrator-request">
+  return <section className="orchestrator-request" id={`request-${request.id}`} tabIndex={-1}>
     <h3>{request.kind === 'confirm'
       ? `中控准备让 @${request.agent}（${request.access === 'write' ? '可写' : '只读'}）做`
       : '中控提问'}</h3>
     {request.kind === 'confirm' ? <>
+      {target && <p className="request-target">工作目录 · {target.label}
+        <span className="path">{target.path ?? '首次运行时创建'}</span></p>}
       {(resolution || mode !== 'edit') &&
         <p className="request-text">{resolution?.action === 'edit' ? resolution.instructions : request.instructions}</p>}
       <Attachments ids={request.attach} />

@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, authorized, displayError, getOrchestrator } from './lib/api'
 import { threadLabels } from './lib/contracts'
-import type { Agent, NotificationFrame, OrchestratorConfig, Project, Thread, ThreadStateFrame, ThreadStatus } from './lib/contracts'
+import type { Agent, NotificationFrame, OrchestratorConfig, Project, Thread, ThreadStateFrame } from './lib/contracts'
 import { followStream } from './lib/sse'
 import { orchestratorHint } from './lib/mentions'
 import { timeline } from './lib/timeline'
@@ -13,20 +13,35 @@ import { TaskCard } from './TaskCard'
 import { Inspector } from './Inspector'
 import { DelegationCard, OrchestratorReply, OrchestratorThinking, RequestCard } from './OrchestratorCards'
 import { useThreadFeed } from './useThreadFeed'
+import { useActivity } from './useActivity'
+import { ActivityButton, ActivityCenter } from './ActivityCenter'
+import { destination } from './lib/activity'
+import { useHasDraft } from './lib/drafts'
 
-type View = { project: string; thread: string | null }
-type Overlay = 'add' | 'new' | 'project' | 'agents' | null
+function DraftMark({ thread }: { thread: string }) {
+  return useHasDraft(thread) ? <small className="draft-mark">草稿</small> : null
+}
 
-function Workbench({ project, thread, agents, orchestrator, update, globallyDisconnected, toggleSidebar }: {
+type View = { project: string; thread: string | null; request?: string }
+type Overlay = 'add' | 'new' | 'project' | 'agents' | 'activity' | null
+
+function nearEnd(viewport: HTMLDivElement) {
+  return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 72
+}
+
+function Workbench({
+  project, thread, agents, orchestrator, update, globallyDisconnected, toggleSidebar, view, sync, tasksChanged,
+}: {
   project: Project; thread: Thread; agents: Agent[]; update(thread: Thread): void
+  view: View; sync(): Promise<void>; tasksChanged(): void
   orchestrator: OrchestratorConfig | null; globallyDisconnected: boolean; toggleSidebar(): void
 }) {
   const [settings, setSettings] = useState(false)
   const [inspector, setInspector] = useState(() => window.innerWidth >= 1100)
   const scroll = useRef<HTMLDivElement>(null)
   const atEnd = useRef(true)
-  const sync = async () => update(await api<Thread>(`/threads/${thread.id}`))
-  const feed = useThreadFeed(thread.id, sync)
+  const feed = useThreadFeed(thread.id, sync, tasksChanged)
+  const jumped = useRef<View | null>(null)
   const transcript = useMemo(() => timeline(feed.events), [feed.events])
   const thinking = (transcript.orchestratorStatus?.status ?? thread.orchestrator?.status) === 'thinking'
 
@@ -34,6 +49,16 @@ function Workbench({ project, thread, agents, orchestrator, update, globallyDisc
     const element = scroll.current
     if (element && atEnd.current) element.scrollTop = element.scrollHeight
   }, [feed.events])
+
+  useEffect(() => {
+    if (feed.loading || !view.request || jumped.current === view) return
+    const card = document.getElementById('request-' + view.request)
+    if (!card) return
+    jumped.current = view
+    card.focus({ preventScroll: true })
+    card.scrollIntoView({ block: 'center' })
+    if (scroll.current) atEnd.current = nearEnd(scroll.current)
+  }, [view, feed.loading, feed.events])
 
   return (
     <div className={`workbench ${inspector ? 'with-inspector' : ''}`}>
@@ -52,8 +77,7 @@ function Workbench({ project, thread, agents, orchestrator, update, globallyDisc
         </header>
         <ErrorLine>{feed.error}</ErrorLine>
         <div className="transcript" ref={scroll} onScroll={(event) => {
-          const viewport = event.currentTarget
-          atEnd.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 72
+          atEnd.current = nearEnd(event.currentTarget)
         }}>
           <div className="transcript-inner">
             {feed.loading && <p className="muted" role="status">正在读取对话…</p>}
@@ -78,8 +102,12 @@ function Workbench({ project, thread, agents, orchestrator, update, globallyDisc
                   return <ErrorLine key={entry.key}>{entry.text}</ErrorLine>
                 case 'delegation':
                   return <DelegationCard key={entry.key} entry={entry} />
-                case 'request':
-                  return <RequestCard key={entry.key} entry={entry} thread={thread.id} />
+                case 'request': {
+                  const request = entry.request
+                  const target = !entry.resolution && request.kind === 'confirm'
+                    ? destination(project, thread, request.workdir) : undefined
+                  return <RequestCard key={entry.key} entry={entry} thread={thread.id} target={target} />
+                }
                 case 'run':
                   return <RunCard key={entry.key} run={entry} agent={agents.find((agent) => agent.name === entry.agent)} />
                 case 'notice':
@@ -104,10 +132,8 @@ function Workbench({ project, thread, agents, orchestrator, update, globallyDisc
 
 export function App() {
   const [projects, setProjects] = useState<Project[]>([])
-  const [threads, setThreads] = useState<Thread[]>([])
   const [agents, setAgents] = useState<Agent[]>([])
   const [orchestrator, setOrchestrator] = useState<OrchestratorConfig | null>(null)
-  const [statuses, setStatuses] = useState<Record<string, ThreadStatus>>({})
   const [open, setOpen] = useState<string[]>([])
   const [view, setView] = useState<View | null>(null)
   const [overlay, setOverlay] = useState<Overlay>(null)
@@ -120,8 +146,22 @@ export function App() {
   const [streamError, setStreamError] = useState('')
   const [reload, setReload] = useState(0)
   const project = projects.find((item) => item.id === view?.project)
-  const selected = threads.find((item) => item.id === view?.thread)
-  const thread = selected && { ...selected, status: statuses[selected.id] ?? selected.status }
+  const activity = useActivity(projects, overlay === 'activity', loading)
+  const { threads, replaceThread } = activity
+  const thread = threads.find((item) => item.id === view?.thread)
+  const reconnected = useEffectEvent(() => { void activity.refresh() })
+  const changed = useEffectEvent((id: string, status?: ThreadStateFrame['status']) => activity.changed(id, status))
+
+  useEffect(() => {
+    function jump(event: KeyboardEvent) {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j' || event.shiftKey ||
+          event.altKey || event.isComposing || event.repeat || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      setOverlay('activity')
+    }
+    window.addEventListener('keydown', jump)
+    return () => window.removeEventListener('keydown', jump)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -138,15 +178,14 @@ export function App() {
             throw failure
           }),
         ])
-        const lists = await Promise.all(projects.map(({ id }) => get<{ threads: Thread[] }>(`/projects/${id}/threads`)))
+        const firstThreads = await Promise.all(projects.map(activity.loadThreads))
         if (signal.aborted) return
         setProjects(projects)
         setAgents(agents)
         setOrchestrator(config)
-        setThreads(lists.flatMap((result) => result.threads))
         if (projects[0]) {
           setOpen([projects[0].id])
-          setView((value) => value ?? { project: projects[0].id, thread: lists[0].threads[0]?.id ?? null })
+          setView((value) => value ?? { project: projects[0].id, thread: firstThreads[0] ?? null })
         }
       } catch (failure) {
         if (!signal.aborted) setError(displayError(failure))
@@ -154,6 +193,7 @@ export function App() {
         if (!signal.aborted) setLoading(false)
       }
     }
+    let connected = false
     void initialize()
     void followStream({
       signal,
@@ -161,7 +201,8 @@ export function App() {
       connected() {
         setDisconnected(false)
         setStreamError('')
-        setStatuses({})
+        if (connected) reconnected()
+        connected = true
       },
       disconnected(error) {
         setDisconnected(true)
@@ -170,10 +211,11 @@ export function App() {
       frame(frame) {
         if (frame.event === 'thread.status') {
           const data: ThreadStateFrame = JSON.parse(frame.data)
-          setStatuses((current) => ({ ...current, [data.thread]: data.status }))
+          changed(data.thread, data.status)
         }
         if (frame.event === 'notify') {
           const data: NotificationFrame = JSON.parse(frame.data)
+          changed(data.thread)
           window.sebland?.notify(data.title, data.body)
         }
       },
@@ -181,16 +223,8 @@ export function App() {
     return () => controller.abort()
   }, [reload])
 
-  function replaceThread(next: Thread) {
-    setThreads((current) => {
-      const previous = current.find((item) => item.id === next.id)
-      if (previous && previous.updated_at > next.updated_at) return current
-      return [...current.filter((item) => item.id !== next.id), next]
-    })
-  }
-
-  function pick(next: Project, thread: string | null) {
-    setView({ project: next.id, thread })
+  function pick(next: Project, thread: string | null, request?: string) {
+    setView({ project: next.id, thread, request })
     setOpen((ids) => ids.includes(next.id) ? ids : [...ids, next.id])
     setSidebar(false)
   }
@@ -229,7 +263,8 @@ export function App() {
       if (overlay === 'add') await addProject(String(values.get('path') ?? '').trim())
       if (overlay === 'new' && project) {
         const title = String(values.get('title') ?? '').trim()
-        const next = await api<Thread>(`/projects/${project.id}/threads`, 'POST', title ? { title } : {})
+        const mode = values.has('isolated') ? 'worktree' : 'project'
+        const next = await api<Thread>(`/projects/${project.id}/threads`, 'POST', { ...(title && { title }), mode })
         replaceThread(next)
         pick(project, next.id)
         setOverlay(null)
@@ -243,7 +278,7 @@ export function App() {
 
   function updateAgents(next: Agent[]) {
     setAgents(next)
-    if (thread) void api<Thread>(`/threads/${thread.id}`).then(replaceThread).catch((error: unknown) => setError(displayError(error)))
+    if (thread) void activity.syncThread(thread.id).catch((error: unknown) => setError(displayError(error)))
   }
 
   const newThread = (next: Project) => {
@@ -259,6 +294,7 @@ export function App() {
       <aside className="sidebar" aria-label="项目与会话">
         <header className="brand"><span className="brand-mark" aria-hidden="true"><i /><i /><i /></span><strong>sebLand</strong>
           <button className="quiet sidebar-toggle" onClick={toggleSidebar}>收起</button></header>
+        <ActivityButton overview={activity} open={() => setOverlay('activity')} />
         <div className="project-heading"><h2>项目</h2><button className="quiet" onClick={() => void chooseProject()} disabled={pending}>添加项目</button></div>
         <nav className="project-list" aria-label="项目列表">
           {loading && <p className="muted" role="status">正在读取项目…</p>}
@@ -266,7 +302,7 @@ export function App() {
           {projects.map((item) => {
             const expanded = open.includes(item.id)
             const items = threads.filter((thread) => thread.project === item.id)
-              .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+              .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
             return <section className="project" key={item.id}>
               <div className="project-row">
                 <button className="project-name" aria-expanded={expanded} title={item.path} onClick={() => {
@@ -280,12 +316,12 @@ export function App() {
               </div>
               {expanded && <div className="project-threads">
                 {items.map((itemThread) => {
-                  const status = statuses[itemThread.id] ?? itemThread.status
+                  const status = itemThread.status
                   const active = view?.thread === itemThread.id
                   return <button key={itemThread.id} className={`thread-link ${active ? 'selected' : ''}`}
                     aria-current={active ? 'page' : undefined} onClick={() => pick(item, itemThread.id)}>
                     <i className={`dot dot-${status}`} role="img" aria-label={threadLabels[status]} title={threadLabels[status]} />
-                    <span>{itemThread.title}</span>
+                    <span title={itemThread.title}>{itemThread.title}</span><DraftMark thread={itemThread.id} />
                   </button>
                 })}
                 <button className="quiet new-thread" onClick={() => newThread(item)}>新建会话</button>
@@ -303,7 +339,8 @@ export function App() {
           </span>
         </footer>
       </aside>
-      {thread && project ? <Workbench key={thread.id} project={project} thread={thread} agents={agents} orchestrator={orchestrator}
+      {view && thread && project ? <Workbench key={thread.id} project={project} thread={thread} agents={agents} orchestrator={orchestrator}
+        view={view} sync={() => activity.syncThread(thread.id)} tasksChanged={() => activity.changed(thread.id)}
         update={replaceThread} globallyDisconnected={disconnected} toggleSidebar={toggleSidebar} />
         : <main className="no-thread">
             <button className="quiet sidebar-toggle" onClick={toggleSidebar}>项目</button>
@@ -316,7 +353,10 @@ export function App() {
         <Dialog title={overlay === 'add' ? '添加项目' : '新建会话'} close={() => setOverlay(null)}>
           <form className="form" onSubmit={(event) => void submit(event)}>
             {overlay === 'add' ? <label>文件夹路径<input autoFocus name="path" required placeholder="/Users/…/项目" /></label>
-              : <label>标题<input autoFocus name="title" placeholder="新会话" /></label>}
+              : <><label>标题<input autoFocus name="title" placeholder="新会话" /></label>
+                <label className="check"><input type="checkbox" name="isolated" aria-describedby="worktree-hint" />使用独立 worktree</label>
+                <small id="worktree-hint" className="muted">默认在项目目录工作。勾选后，首次运行从当前 HEAD 创建新分支，不带入未提交的改动。此会话无法切回项目目录。</small>
+              </>}
             <ErrorLine>{formError}</ErrorLine>
             <footer className="dialog-actions">
               <button type="button" onClick={() => setOverlay(null)}>取消</button>
@@ -326,6 +366,7 @@ export function App() {
         </Dialog>}
       {overlay === 'project' && project && <ProjectSettings project={project} close={() => setOverlay(null)}
         saved={(next) => setProjects((items) => items.map((item) => item.id === next.id ? next : item))} />}
+      {overlay === 'activity' && <ActivityCenter overview={activity} disconnected={disconnected} pick={pick} close={() => setOverlay(null)} />}
       {overlay === 'agents' && <AgentManager agents={agents} showConfirmWrite={!!orchestrator?.enabled} update={updateAgents} close={() => setOverlay(null)} />}
     </div>
   )

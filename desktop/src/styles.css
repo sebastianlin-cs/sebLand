@@ -303,3 +303,73 @@ dialog::backdrop { background: rgb(35 44 35 / 28%); }
 .run-commits h3 code { margin-left: .4rem; color: var(--muted); overflow-wrap: anywhere; }
 .orchestrator-cost { margin-bottom: .65rem; }
 .form .agent-confirm-write input { width: 1rem; }
+
+.draft-mark { margin-left: auto; color: var(--warning); }
+.request-target { color: var(--accent); font-size: .9rem; }
+.request-target .path { display: block; }
+.orchestrator-request:focus { outline: 2px solid var(--accent); outline-offset: 3px; }
+.activity-button {
+  display: flex; align-items: center; gap: .6rem; padding: .52rem .65rem;
+  margin: 0 .85rem 1rem; text-align: left; border-color: var(--line);
+}
+.activity-button svg, .activity-search svg { width: 1.28rem; height: 1.28rem; color: var(--accent); flex: none; }
+.activity-button strong { background: var(--warning); color: white; padding: .05rem .44rem; font-size: .8rem; border-radius: 1rem; }
+.activity-button .warning { font-size: .78rem; }
+.activity-button kbd { margin-left: auto; font: inherit; font-size: .86rem; color: var(--muted); }
+.activity[open] {
+  width: min(50rem, calc(100vw - 2rem)); height: min(40rem, calc(100dvh - 3.5rem));
+  display: flex; flex-direction: column; overflow: hidden; border: 0; padding: 1rem 0 0;
+  box-shadow: 0 20px 64px rgb(26 39 28 / 20%);
+}
+.activity .dialog-heading { margin: 0 1.25rem .7rem; }
+.activity-search {
+  display: flex; align-items: center; gap: .6rem; margin: 0 1.25rem;
+  border-radius: 8px; border: 1px solid var(--line); padding: 0 .75rem;
+}
+.activity-search:focus-within { border-color: var(--accent); }
+.activity-search input { border: 0; padding: .7rem 0; flex: 1; outline: none; caret-color: var(--accent); }
+.activity-search button { margin-right: -.5rem; color: var(--muted); }
+.activity-filters { display: flex; gap: 1rem; padding: .65rem 1.25rem 0; border-bottom: 1px solid var(--line); }
+.activity-filters button {
+  border: 0; background: none; padding: .4rem .2rem .6rem; font-size: .92rem;
+  color: var(--muted); border-radius: 0; border-bottom: 2px solid transparent;
+}
+.activity-filters button:hover { color: var(--accent-hover); }
+.activity-filters button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 650; }
+.activity-filters span { font-size: .86rem; font-variant-numeric: tabular-nums; }
+.activity > :is(.error,.warning) { margin: .6rem 1.25rem 0; max-height: 5rem; overflow: auto; }
+.activity-results { min-height: 0; overflow: auto; padding: .5rem .65rem; scrollbar-color: #c6cec0 transparent; }
+.activity-row {
+  display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; align-items: center;
+  gap: .75rem; padding: .65rem .8rem; cursor: pointer; border-radius: 8px;
+}
+.activity-row:hover { background: var(--panel); }
+.activity-row[aria-selected="true"] { background: var(--accent-soft); }
+.activity-context { display: grid; gap: .16rem; min-width: 0; }
+.activity-context > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.activity-context strong { font-weight: 600; }
+.activity-context small, .activity-row time { font-size: .85rem; color: var(--muted); }
+.activity-row time { font-variant-numeric: tabular-nums; }
+.activity-label { color: var(--muted); font-size: .87rem; display: flex; align-items: center; gap: .44rem; }
+.activity-label::before { content: ''; width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; }
+.activity-label:not(.other)::before { background: currentColor; }
+.activity-label.failure { color: var(--red); }
+.activity-label.attention { color: var(--warning); }
+.activity-label.running { color: var(--accent); }
+.activity-empty { text-align: center; margin: auto 1rem; }
+.activity-footer {
+  margin-top: auto; padding: .42rem 1rem .42rem 1.4rem; border-top: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; font-size: .86rem; color: var(--muted);
+}
+.activity-footer button { color: var(--accent); }
+.activity-task > :is(p,pre) { margin-bottom: .55rem; }
+.activity-task > pre { max-height: 10rem; }
+.activity-task .task-card { border: 0; padding: .45rem 0 0; overflow-wrap: anywhere; }
+.activity-task .dialog-heading h2 { overflow-wrap: anywhere; }
+.activity-task .dialog-heading button { flex: none; }
+@media (max-width: 600px) {
+  .activity-row { grid-template-columns: 4.7rem minmax(0, 1fr); gap: .3rem; padding: .55rem .4rem; }
+  .activity-row time { display: none; }
+  .activity-filters { gap: .5rem; padding-inline: .85rem; flex-wrap: wrap; }
+  .activity-footer { padding-inline: .85rem; }
+}
