@@ -44,6 +44,8 @@
 | [M7d 桌面端的中控](m7d-desktop-orchestrator.md) | 已完成 | Codex |
 | [M7e 中控只协调和传递](m7e-orchestrator-handoff.md) | 已完成 | Codex |
 | [M7f 可写分派不再先问](m7f-write-without-asking.md) | 已完成 | Codex |
+| [M8a 切换会话保留草稿](m8a-drafts.md) | 进行中 | Codex |
+| [M8 跨项目工作台](m8-activity.md) | 进行中 | Codex |
 | [（延后）手机接续](later-phone.md) | 延后 | Codex + 用户 |
 
 ## M1 执行顺序
